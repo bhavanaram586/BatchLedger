@@ -40,7 +40,31 @@ interface Item {
   sku_code: string;
   name: string;
   item_type: string;
+  tolerance_pct: string;
   base_uom: Uom;
+}
+
+interface RecipeLine {
+  id: number;
+  item_id: number;
+  qty_per_batch: string;
+  item: Item;
+}
+
+interface Sku {
+  id: number;
+  pack_size_g: string;
+  packets_per_carton: number;
+  expected_packets_per_batch: string;
+  finished_item: Item;
+  pouch_item: Item;
+  carton_item: Item;
+  recipe: {
+    id: number;
+    name: string;
+    output_qty_kg: string;
+    lines: RecipeLine[];
+  };
 }
 
 interface Party {
@@ -66,18 +90,54 @@ interface Purchase {
   }[];
 }
 
-type ProdTab = "stock" | "purchases";
+interface ProductionRun {
+  id: number;
+  run_no: string;
+  run_date: string;
+  batches_count: string;
+  expected_packets: string;
+  good_packets: string;
+  yield_variance_pct: string;
+  yield_flagged: boolean;
+  total_cost: string;
+  cost_per_packet: string;
+  sku: Sku;
+  issues: {
+    id: number;
+    issue_category: string;
+    planned_qty: string;
+    actual_qty: string;
+    variance_pct: string;
+    is_flagged: boolean;
+    item: Item;
+  }[];
+  output: {
+    damaged_pouches: string;
+    cartons_used: string;
+    scrap_kg: string;
+    batch: { batch_no: string; expiry_date: string; qty_remaining: string };
+  } | null;
+}
+
+type ProdTab = "runs" | "stock" | "purchases";
+
+function calcPct(planned: number, actual: number): number {
+  if (planned <= 0) return 0;
+  return ((actual - planned) / planned) * 100;
+}
 
 export function ProductionPage() {
   const { user, logout } = useAuth();
-  const [tab, setTab] = useState<ProdTab>("stock");
+  const [tab, setTab] = useState<ProdTab>("runs");
   const [balances, setBalances] = useState<StockBalance[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [ledger, setLedger] = useState<StockMovement[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [uoms, setUoms] = useState<Uom[]>([]);
+  const [skus, setSkus] = useState<Sku[]>([]);
   const [suppliers, setSuppliers] = useState<Party[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [runs, setRuns] = useState<ProductionRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -90,24 +150,51 @@ export function ProductionPage() {
   const [lineUomId, setLineUomId] = useState<number>(0);
   const [lineRate, setLineRate] = useState("45");
 
+  // Production Run form state
+  const [runSkuId, setRunSkuId] = useState<number>(0);
+  const [batchesCount, setBatchesCount] = useState("1");
+  const [runDate, setRunDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [rawActuals, setRawActuals] = useState<Record<number, string>>({});
+  const [goodPackets, setGoodPackets] = useState("188");
+  const [damagedPouches, setDamagedPouches] = useState("6");
+  const [cartonsUsed, setCartonsUsed] = useState("9");
+  const [scrapKg, setScrapKg] = useState("0");
+
+  function syncDefaultRawInputs(sku: Sku, batchesStr: string) {
+    const b = Number(batchesStr) || 1;
+    const next: Record<number, string> = {};
+    for (const line of sku.recipe.lines) {
+      next[line.item_id] = String(Number(line.qty_per_batch) * b);
+    }
+    setRawActuals(next);
+  }
+
   async function loadAll() {
     try {
-      const [b, i, u, p, grns] = await Promise.all([
+      const [b, i, u, s, p, grns, r] = await Promise.all([
         apiFetch<StockBalance[]>("/stock/balances"),
         apiFetch<Item[]>("/masters/items"),
         apiFetch<Uom[]>("/masters/uoms"),
+        apiFetch<Sku[]>("/masters/skus"),
         apiFetch<Party[]>("/masters/parties?party_type=SUPPLIER"),
         apiFetch<Purchase[]>("/purchases"),
+        apiFetch<ProductionRun[]>("/production/runs"),
       ]);
       setBalances(b);
       setItems(i);
       setUoms(u);
+      setSkus(s);
       setSuppliers(p);
       setPurchases(grns);
+      setRuns(r);
       if (p.length > 0 && supplierId === 0) setSupplierId(p[0].id);
       if (i.length > 0 && lineItemId === 0) {
         setLineItemId(i[0].id);
         setLineUomId(i[0].base_uom.id);
+      }
+      if (s.length > 0 && runSkuId === 0) {
+        setRunSkuId(s[0].id);
+        syncDefaultRawInputs(s[0], batchesCount);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load production data");
@@ -117,6 +204,14 @@ export function ProductionPage() {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  const selectedSku = skus.find((s) => s.id === runSkuId);
+  const batchesNum = Number(batchesCount) || 0;
+  const expectedPkts = selectedSku
+    ? Number(selectedSku.expected_packets_per_batch) * batchesNum
+    : 0;
+  const yieldVar = calcPct(expectedPkts, Number(goodPackets) || 0);
+  const yieldTol = selectedSku ? Number(selectedSku.finished_item.tolerance_pct) : 3;
 
   async function openLedger(itemId: number) {
     setSelectedItemId(itemId);
@@ -158,6 +253,38 @@ export function ProductionPage() {
     }
   }
 
+  async function handleCreateRun(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedSku) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const raw_issues = selectedSku.recipe.lines.map((l) => ({
+        item_id: l.item_id,
+        actual_qty: rawActuals[l.item_id] || "0",
+      }));
+      const created = await apiFetch<ProductionRun>("/production/runs", {
+        method: "POST",
+        body: JSON.stringify({
+          sku_id: selectedSku.id,
+          batches_count: batchesCount,
+          run_date: runDate,
+          raw_issues,
+          good_packets: goodPackets,
+          damaged_pouches: damagedPouches,
+          cartons_used: cartonsUsed,
+          scrap_kg: scrapKg,
+        }),
+      });
+      setMessage(
+        `Saved ${created.run_no}: ${created.good_packets} good pkts into Batch ${created.output?.batch.batch_no}.`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save production run");
+    }
+  }
+
   return (
     <>
       <header className="topbar">
@@ -172,6 +299,9 @@ export function ProductionPage() {
       </header>
       <main className="container">
         <div className="tabs">
+          <button className={tab === "runs" ? "" : "secondary"} onClick={() => setTab("runs")}>
+            Production Runs ({runs.length})
+          </button>
           <button className={tab === "stock" ? "" : "secondary"} onClick={() => setTab("stock")}>
             Stock Balances &amp; Ledger
           </button>
@@ -191,6 +321,180 @@ export function ProductionPage() {
         {message && (
           <div className="card" style={{ marginBottom: "1rem", color: "#15803d", fontWeight: 600 }}>
             {message}
+          </div>
+        )}
+
+        {tab === "runs" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <form className="card" onSubmit={handleCreateRun}>
+              <h2 style={{ marginTop: 0 }}>New Production Run (Planned vs Actual)</h2>
+              <div className="grid-row">
+                <label>
+                  SKU
+                  <select
+                    value={runSkuId}
+                    onChange={(e) => {
+                      const id = Number(e.target.value);
+                      setRunSkuId(id);
+                      const found = skus.find((s) => s.id === id);
+                      if (found) syncDefaultRawInputs(found, batchesCount);
+                    }}
+                  >
+                    {skus.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.finished_item.name} ({s.expected_packets_per_batch} pkt/batch)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Batches
+                  <input
+                    value={batchesCount}
+                    onChange={(e) => {
+                      setBatchesCount(e.target.value);
+                      if (selectedSku) syncDefaultRawInputs(selectedSku, e.target.value);
+                    }}
+                    required
+                  />
+                </label>
+                <label>
+                  Run Date
+                  <input
+                    type="date"
+                    value={runDate}
+                    onChange={(e) => setRunDate(e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+
+              {selectedSku && (
+                <>
+                  <h3>Raw Materials Issued (Live Variance Check)</h3>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Ingredient</th>
+                        <th>Planned</th>
+                        <th>Actual Issued</th>
+                        <th>Live Variance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedSku.recipe.lines.map((l) => {
+                        const planned = Number(l.qty_per_batch) * batchesNum;
+                        const actual = Number(rawActuals[l.item_id] ?? planned);
+                        const pct = calcPct(planned, actual);
+                        const flagged = Math.abs(pct) > Number(l.item.tolerance_pct);
+                        return (
+                          <tr key={l.id}>
+                            <td>
+                              {l.item.name} ({l.item.base_uom.code})
+                            </td>
+                            <td>
+                              {planned.toFixed(2)} {l.item.base_uom.code}
+                            </td>
+                            <td>
+                              <input
+                                style={{ width: "120px" }}
+                                value={rawActuals[l.item_id] ?? ""}
+                                onChange={(e) =>
+                                  setRawActuals((prev) => ({ ...prev, [l.item_id]: e.target.value }))
+                                }
+                                required
+                              />
+                            </td>
+                            <td style={{ fontWeight: 700, color: flagged ? "#b91c1c" : "#15803d" }}>
+                              {pct >= 0 ? "+" : ""}
+                              {pct.toFixed(2)}% {flagged ? "FLAGGED" : "OK"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  <h3 style={{ marginTop: "1rem" }}>Output &amp; Packaging</h3>
+                  <div className="grid-row">
+                    <label>
+                      Good Packets (Planned: {expectedPkts.toFixed(0)})
+                      <input
+                        value={goodPackets}
+                        onChange={(e) => setGoodPackets(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Damaged Pouches
+                      <input
+                        value={damagedPouches}
+                        onChange={(e) => setDamagedPouches(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Cartons Used
+                      <input
+                        value={cartonsUsed}
+                        onChange={(e) => setCartonsUsed(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Scrap (kg)
+                      <input value={scrapKg} onChange={(e) => setScrapKg(e.target.value)} />
+                    </label>
+                  </div>
+                  <p
+                    style={{
+                      fontWeight: 700,
+                      color: Math.abs(yieldVar) > yieldTol ? "#b91c1c" : "#15803d",
+                    }}
+                  >
+                    Live Yield Variance: {yieldVar >= 0 ? "+" : ""}
+                    {yieldVar.toFixed(2)}% (Tolerance: ±{yieldTol}%)
+                  </p>
+                </>
+              )}
+              <button type="submit">Post Production Run</button>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Completed Production Runs &amp; FG Batches</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Run #</th>
+                    <th>SKU</th>
+                    <th>Good / Planned</th>
+                    <th>Yield Var</th>
+                    <th>Damaged Pouches</th>
+                    <th>Batch &amp; Expiry</th>
+                    <th>Mat+Pkg Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.run_no}</td>
+                      <td>{r.sku.finished_item.name}</td>
+                      <td>
+                        {r.good_packets} / {r.expected_packets}
+                      </td>
+                      <td style={{ fontWeight: 700, color: r.yield_flagged ? "#b91c1c" : "#15803d" }}>
+                        {r.yield_variance_pct}% {r.yield_flagged ? "FLAG" : ""}
+                      </td>
+                      <td>{r.output?.damaged_pouches ?? "0"}</td>
+                      <td>
+                        {r.output?.batch.batch_no} (Exp: {r.output?.batch.expiry_date})
+                      </td>
+                      <td>₹{r.total_cost}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 

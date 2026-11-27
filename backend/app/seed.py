@@ -8,6 +8,7 @@ Carton, Murukku dough recipe, Murukku 200 g SKU, Retailer A, Distributor B, and 
 are immediately present.
 """
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -27,6 +28,7 @@ from app.models.masters import (
     Uom,
     UomConversion,
 )
+from app.models.production import Batch
 from app.models.stock import StockMovement
 from app.services.stock import record_movement
 
@@ -291,6 +293,21 @@ def seed_opening_stock(db: Session, user_map: dict[str, User]) -> None:
                 batch_no="OPENING-BATCH-01" if item.item_type == "FINISHED" else None,
                 notes="Seeded opening balance",
             )
+            if item.item_type == "FINISHED":
+                sku = db.scalar(select(Sku).where(Sku.finished_item_id == item.id))
+                if sku and not db.scalar(select(Batch).where(Batch.batch_no == "OPENING-BATCH-01")):
+                    mfg = date.today() - timedelta(days=2)
+                    db.add(
+                        Batch(
+                            batch_no="OPENING-BATCH-01",
+                            sku_id=sku.id,
+                            production_run_id=None,
+                            mfg_date=mfg,
+                            expiry_date=mfg + timedelta(days=sku.shelf_life_days),
+                            qty_produced=qty,
+                            qty_remaining=qty,
+                        )
+                    )
 
 
 def seed_all(db: Session) -> None:
