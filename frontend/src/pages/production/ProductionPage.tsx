@@ -119,7 +119,27 @@ interface ProductionRun {
   } | null;
 }
 
-type ProdTab = "runs" | "stock" | "purchases";
+interface RunCostSummary {
+  run_id: number;
+  run_no: string;
+  run_date: string;
+  sku_name: string;
+  good_packets: string;
+  output_kg: string;
+  material_cost: string;
+  packaging_cost: string;
+  total_overhead: string;
+  wa_run_total: string;
+  wa_cost_per_packet: string;
+  selling_price: string;
+  margin_per_packet: string;
+  margin_pct: string;
+  fifo_run_total: string;
+  fifo_cost_per_packet: string;
+  books_method_note: string;
+}
+
+type ProdTab = "runs" | "costing" | "stock" | "purchases";
 
 function calcPct(planned: number, actual: number): number {
   if (planned <= 0) return 0;
@@ -138,8 +158,16 @@ export function ProductionPage() {
   const [suppliers, setSuppliers] = useState<Party[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [runs, setRuns] = useState<ProductionRun[]>([]);
+  const [costing, setCosting] = useState<RunCostSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  // Overhead form state
+  const [ohRunId, setOhRunId] = useState<string>("");
+  const [ohMonthKey, setOhMonthKey] = useState<string>(new Date().toISOString().slice(0, 7));
+  const [ohCategory, setOhCategory] = useState<string>("LABOUR");
+  const [ohAmount, setOhAmount] = useState<string>("1200");
+  const [ohNotes, setOhNotes] = useState<string>("");
 
   // GRN form state
   const [supplierId, setSupplierId] = useState<number>(0);
@@ -171,7 +199,7 @@ export function ProductionPage() {
 
   async function loadAll() {
     try {
-      const [b, i, u, s, p, grns, r] = await Promise.all([
+      const [b, i, u, s, p, grns, r, c] = await Promise.all([
         apiFetch<StockBalance[]>("/stock/balances"),
         apiFetch<Item[]>("/masters/items"),
         apiFetch<Uom[]>("/masters/uoms"),
@@ -179,6 +207,7 @@ export function ProductionPage() {
         apiFetch<Party[]>("/masters/parties?party_type=SUPPLIER"),
         apiFetch<Purchase[]>("/purchases"),
         apiFetch<ProductionRun[]>("/production/runs"),
+        apiFetch<RunCostSummary[]>("/costing/runs"),
       ]);
       setBalances(b);
       setItems(i);
@@ -187,6 +216,7 @@ export function ProductionPage() {
       setSuppliers(p);
       setPurchases(grns);
       setRuns(r);
+      setCosting(c);
       if (p.length > 0 && supplierId === 0) setSupplierId(p[0].id);
       if (i.length > 0 && lineItemId === 0) {
         setLineItemId(i[0].id);
@@ -285,6 +315,29 @@ export function ProductionPage() {
     }
   }
 
+  async function handleAddOverhead(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch("/costing/overheads", {
+        method: "POST",
+        body: JSON.stringify({
+          production_run_id: ohRunId ? Number(ohRunId) : null,
+          month_key: ohMonthKey,
+          category: ohCategory,
+          amount: ohAmount,
+          notes: ohNotes,
+        }),
+      });
+      setMessage("Overhead recorded and packet costing recalculated.");
+      setOhNotes("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to record overhead");
+    }
+  }
+
   return (
     <>
       <header className="topbar">
@@ -301,6 +354,12 @@ export function ProductionPage() {
         <div className="tabs">
           <button className={tab === "runs" ? "" : "secondary"} onClick={() => setTab("runs")}>
             Production Runs ({runs.length})
+          </button>
+          <button
+            className={tab === "costing" ? "" : "secondary"}
+            onClick={() => setTab("costing")}
+          >
+            Overheads &amp; Costing
           </button>
           <button className={tab === "stock" ? "" : "secondary"} onClick={() => setTab("stock")}>
             Stock Balances &amp; Ledger
@@ -490,6 +549,96 @@ export function ProductionPage() {
                         {r.output?.batch.batch_no} (Exp: {r.output?.batch.expiry_date})
                       </td>
                       <td>₹{r.total_cost}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === "costing" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <form className="card" onSubmit={handleAddOverhead}>
+              <h2 style={{ marginTop: 0 }}>Record Overhead (Run Direct or Monthly kg-Allocated)</h2>
+              <div className="grid-row">
+                <label>
+                  Target Run (leave blank for Monthly Pool)
+                  <select value={ohRunId} onChange={(e) => setOhRunId(e.target.value)}>
+                    <option value="">Monthly Pool ({ohMonthKey})</option>
+                    {runs.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.run_no} — {r.sku.finished_item.name} ({r.run_date})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Month (YYYY-MM)
+                  <input
+                    value={ohMonthKey}
+                    onChange={(e) => setOhMonthKey(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Category
+                  <select value={ohCategory} onChange={(e) => setOhCategory(e.target.value)}>
+                    <option value="LABOUR">LABOUR</option>
+                    <option value="GAS_POWER">GAS_POWER</option>
+                    <option value="OTHER">OTHER</option>
+                  </select>
+                </label>
+                <label>
+                  Amount (₹)
+                  <input value={ohAmount} onChange={(e) => setOhAmount(e.target.value)} required />
+                </label>
+                <label>
+                  Notes
+                  <input value={ohNotes} onChange={(e) => setOhNotes(e.target.value)} />
+                </label>
+              </div>
+              <button type="submit">Post Overhead</button>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Cost per Packet (Weighted Avg Books vs FIFO)</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Run #</th>
+                    <th>SKU</th>
+                    <th>Good (kg)</th>
+                    <th>Mat + Pkg</th>
+                    <th>Overhead</th>
+                    <th>WA Total / Pkt</th>
+                    <th>Margin vs Price</th>
+                    <th>FIFO Comparison</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {costing.map((c) => (
+                    <tr key={c.run_id}>
+                      <td>{c.run_no}</td>
+                      <td>{c.sku_name}</td>
+                      <td>
+                        {c.good_packets} ({c.output_kg} kg)
+                      </td>
+                      <td>
+                        ₹{c.material_cost} + ₹{c.packaging_cost}
+                      </td>
+                      <td>₹{c.total_overhead}</td>
+                      <td>
+                        <strong>
+                          ₹{c.wa_run_total} (₹{c.wa_cost_per_packet}/pkt)
+                        </strong>
+                      </td>
+                      <td>
+                        ₹{c.margin_per_packet} ({c.margin_pct}%)
+                      </td>
+                      <td>
+                        ₹{c.fifo_run_total} (₹{c.fifo_cost_per_packet}/pkt)
+                      </td>
                     </tr>
                   ))}
                 </tbody>

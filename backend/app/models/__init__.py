@@ -8,6 +8,7 @@ from app.models.billing import (
     Invoice,
     InvoiceLine,
 )
+from app.models.costing import Overhead
 from app.models.masters import (
     CustomerPrice,
     Item,
@@ -57,4 +58,5 @@ __all__ = [
     "AuditLog",
     "Payment",
     "PaymentAllocation",
+    "Overhead",
 ]

@@ -264,4 +264,7 @@ def create_production_run(
     )
 
     db.flush()
+    from app.services.costing import recalculate_month_costing
+
+    recalculate_month_costing(db, run_date.strftime("%Y-%m"))
     return run
