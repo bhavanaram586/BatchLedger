@@ -22,6 +22,7 @@ from app.models.masters import Party, Recipe, Sku
 from app.models.sales import SalesOrder, SalesOrderLine
 from app.models.stock import StockBalance
 from app.services.bom import expected_packets_per_batch, resolve_selling_price
+from app.services.audit import log_audit
 from app.services.stock import InsufficientStockError, MONEY_QUANT, QTY_QUANT, lock_or_create_balance
 
 
@@ -210,8 +211,21 @@ def decide_sales_order(
         if dec and dec.unit_price_override is not None:
             if not dec.price_override_reason.strip():
                 raise ValueError("price_override_reason is required when overriding unit_price")
+            old_price = format(line.unit_price, "f")
             line.unit_price = Decimal(dec.unit_price_override).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
             line.price_override_reason = dec.price_override_reason.strip()
+            log_audit(
+                db,
+                table_name="sales_order_lines",
+                record_id=line.id,
+                action="PRICE_OVERRIDE",
+                user_id=admin_user_id,
+                before={"unit_price": old_price},
+                after={
+                    "unit_price": format(line.unit_price, "f"),
+                    "reason": line.price_override_reason,
+                },
+            )
 
     order.credit_warning = _check_credit_warning(order)
 

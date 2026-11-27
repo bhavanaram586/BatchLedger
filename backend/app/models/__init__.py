@@ -1,4 +1,13 @@
 from app.models.auth import Role, User
+from app.models.billing import (
+    AuditLog,
+    CreditNote,
+    Dispatch,
+    DispatchLine,
+    DocSequence,
+    Invoice,
+    InvoiceLine,
+)
 from app.models.masters import (
     CustomerPrice,
     Item,
@@ -38,4 +47,11 @@ __all__ = [
     "Batch",
     "SalesOrder",
     "SalesOrderLine",
+    "DocSequence",
+    "Invoice",
+    "InvoiceLine",
+    "CreditNote",
+    "Dispatch",
+    "DispatchLine",
+    "AuditLog",
 ]

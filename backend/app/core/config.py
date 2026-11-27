@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     COOKIE_NAME: str = "batchledger_access_token"
     COOKIE_SECURE: bool = False
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    SELLER_NAME: str = "BatchLedger Foods Pvt Ltd"
+    SELLER_GSTIN: str = "33AABCB1234F1Z5"
+    SELLER_STATE_CODE: str = "33"
+    SELLER_STATE_NAME: str = "Tamil Nadu"
+    SELLER_ADDRESS: str = "Plot 14, SIDCO Industrial Estate, Tiruchirappalli, Tamil Nadu 620015"
 
     @property
     def cors_origin_list(self) -> list[str]:
