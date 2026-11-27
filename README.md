@@ -1,9 +1,34 @@
 # BatchLedger
 
+## Demo & Access
+- **Demo video (under 8 min):** https://youtu.be/zVq2ynRXom8
+- **Run locally:** `docker compose up --build`, then open http://localhost:5173
+- **Test logins:**
+
+| Role | Username | Password | Scope |
+|---|---|---|---|
+| `salesman` | `salesman.a` | `Salesman@123` | Own customers (`Retailer A`), quick order, offline queue, own orders & sales |
+| `salesman` | `salesman.b` | `Salesman@123` | Own customers (`Distributor B`), quick order, offline queue, own orders & sales |
+| `admin` | `admin` | `Admin@123` | Orders inbox, approvals/reservations, GST invoices, PDF/WhatsApp, FEFO dispatch, credit notes, payments, masters |
+| `production` | `production` | `Prod@123` | Purchases/GRN, stock & ledger, production runs (live variance), overheads & costing, production plan |
+| `auditor` | `auditor` | `Audit@123` | Strictly read-only: all 7 reports, GSTR-1/3B, Excel/CSV/PDF/Tally XML exports |
+| `owner` | `owner` | `Owner@123` | Executive dashboard (alerts, packet costing, shortages, ledger health) + read-only reports |
+
+- **Note:** first build may take a few minutes.
+
+---
+
 **Author:** `bhavanaram586`  
 **Owned Design Decision:** **Recipe + Pack-Size SKU Model** (`recipes` for bulk dough formulation in kg separated from `skus` for pack weight, pouch/carton BOM, shelf life, and selling price).
 
 An integrated production, movement-ledger inventory, GST billing, costing, and offline-capable field-sales PWA built for a Tamil Nadu snack manufacturer.
+
+---
+
+## Built With
+- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16 (`NUMERIC` decimal precision + `SELECT ... FOR UPDATE`), WeasyPrint PDF, `openpyxl` Excel exports
+- **Frontend:** React 18, TypeScript, Vite PWA, IndexedDB offline outbox
+- **AI Use Note:** Built with the help of an AI coding assistant (Antigravity). Design decisions are documented in [docs/DECISIONS.md](docs/DECISIONS.md), and I can explain and modify every part.
 
 ---
 
@@ -24,7 +49,7 @@ Docker Compose starts `db` (PostgreSQL 16), `api` (FastAPI, auto-running `alembi
 
 ### Running Tests Locally
 ```bash
-# Backend (41 pytest tests including test_benchmark.py)
+# Backend (43 pytest tests including test_benchmark.py)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
@@ -33,19 +58,6 @@ cd frontend
 npm test
 npm run build
 ```
-
----
-
-## Seeded Test Logins
-
-| Role | Username | Password | Scope |
-|---|---|---|---|
-| `salesman` | `salesman.a` | `Salesman@123` | Own customers (`Retailer A`), quick order, offline queue, own orders & sales |
-| `salesman` | `salesman.b` | `Salesman@123` | Own customers (`Distributor B`), quick order, offline queue, own orders & sales |
-| `admin` | `admin` | `Admin@123` | Orders inbox, approvals/reservations, GST invoices, PDF/WhatsApp, FEFO dispatch, credit notes, payments, masters |
-| `production` | `production` | `Prod@123` | Purchases/GRN, stock & ledger, production runs (live variance), overheads & costing, production plan |
-| `auditor` | `auditor` | `Audit@123` | Strictly read-only: all 7 reports, GSTR-1/3B, Excel/CSV/PDF/Tally XML exports |
-| `owner` | `owner` | `Owner@123` | Executive dashboard (alerts, packet costing, shortages, ledger health) + read-only reports |
 
 ---
 

@@ -17,8 +17,14 @@ frontend/.vite/
 *.db
 *.sqlite3
 
-# Private local notes (not for GitHub)
+# Private local notes & demo media (not for GitHub)
 private/
+*.mp4
+*.webm
+*.m4a
+*.ogg
+*.opus
+*.srt
 
 # IDE
 .vscode/
