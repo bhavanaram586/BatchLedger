@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.db import Base
 from app.core.deps import get_db
 from app.main import create_app
-from app.seed import seed_roles_and_users
+from app.seed import seed_all
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -44,7 +44,7 @@ def db_session() -> Generator[Session, None, None]:
         expire_on_commit=False,
     )
     with TestingSessionLocal() as session:
-        seed_roles_and_users(session)
+        seed_all(session)
         yield session
         session.close()
 

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RoleName, useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./pages/LoginPage";
 import { RoleLandingPage } from "./pages/RoleLandingPage";
+import { MastersPage } from "./pages/admin/MastersPage";
 
 function RequireRole({
   allowed,
@@ -54,10 +55,7 @@ export default function App() {
         path="/admin"
         element={
           <RequireRole allowed={["admin"]}>
-            <RoleLandingPage
-              title="Admin Desk"
-              summary="Orders inbox, stock coverage checks, GST invoicing, dispatch, payments, and masters."
-            />
+            <MastersPage />
           </RequireRole>
         }
       />
