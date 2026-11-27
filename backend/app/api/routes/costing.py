@@ -57,6 +57,5 @@ def list_run_costing(
     db: Session = Depends(get_db),
     _: User = Depends(require_roles("production", "admin", "auditor", "owner")),
 ) -> list[RunCostSummaryOut]:
-    rows = get_all_run_costing(db)
-    db.commit()
+    rows = get_all_run_costing(db, persist=False)
     return [RunCostSummaryOut(**r.__dict__) for r in rows]

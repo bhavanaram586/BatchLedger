@@ -4,6 +4,7 @@ import { RoleName, useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./pages/LoginPage";
 import { RoleLandingPage } from "./pages/RoleLandingPage";
 import { AdminPage } from "./pages/admin/AdminPage";
+import { AuditorPage } from "./pages/auditor/AuditorPage";
 import { ProductionPage } from "./pages/production/ProductionPage";
 import { SalesmanPage } from "./pages/salesman/SalesmanPage";
 
@@ -70,10 +71,7 @@ export default function App() {
         path="/auditor"
         element={
           <RequireRole allowed={["auditor"]}>
-            <RoleLandingPage
-              title="Auditor Portal (Read-Only)"
-              summary="GSTR-1/3B, registers, stock ledger, variance, and Excel/CSV/PDF exports."
-            />
+            <AuditorPage />
           </RequireRole>
         }
       />

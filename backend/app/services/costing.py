@@ -89,7 +89,7 @@ def compute_fifo_mat_pkg_cost_for_run(db: Session, run: ProductionRun) -> Decima
     return fifo_total.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
 
 
-def recalculate_month_costing(db: Session, month_key: str) -> list[RunCostSummary]:
+def recalculate_month_costing(db: Session, month_key: str, *, persist: bool = True) -> list[RunCostSummary]:
     runs = list(
         db.scalars(
             select(ProductionRun)
@@ -147,10 +147,11 @@ def recalculate_month_costing(db: Session, month_key: str) -> list[RunCostSummar
         fifo_total = (fifo_mat_pkg + total_oh).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         fifo_per_pkt = (fifo_total / good_pkts).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
 
-        r.overhead_cost = total_oh
-        r.total_cost = wa_total
-        r.cost_per_packet = wa_per_pkt
-        r.fifo_cost_per_packet = fifo_per_pkt
+        if persist:
+            r.overhead_cost = total_oh
+            r.total_cost = wa_total
+            r.cost_per_packet = wa_per_pkt
+            r.fifo_cost_per_packet = fifo_per_pkt
 
         selling_price = Decimal(r.sku.selling_price).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         margin_pkt = (selling_price - wa_per_pkt).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
@@ -185,7 +186,8 @@ def recalculate_month_costing(db: Session, month_key: str) -> list[RunCostSummar
             )
         )
 
-    db.flush()
+    if persist:
+        db.flush()
     return summaries
 
 
@@ -226,12 +228,12 @@ def add_overhead(
     return oh
 
 
-def get_all_run_costing(db: Session) -> list[RunCostSummary]:
+def get_all_run_costing(db: Session, *, persist: bool = False) -> list[RunCostSummary]:
     month_keys = sorted(
         {r.run_date.strftime("%Y-%m") for r in db.scalars(select(ProductionRun)).all()}
     )
     all_rows: list[RunCostSummary] = []
     for mk in month_keys:
-        all_rows.extend(recalculate_month_costing(db, mk))
+        all_rows.extend(recalculate_month_costing(db, mk, persist=persist))
     all_rows.sort(key=lambda x: x.run_id, reverse=True)
     return all_rows
