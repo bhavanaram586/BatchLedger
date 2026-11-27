@@ -1,0 +1,34 @@
+"""
+Application configuration module.
+
+Why this is designed this way:
+Centralizes environment-driven settings via Pydantic v2 `BaseSettings` so that
+local development, pytest, and Docker Compose share one validated configuration
+contract without scattered `os.getenv` calls.
+"""
+
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    APP_NAME: str = "BatchLedger"
+    ENV: str = "development"
+    DATABASE_URL: str = "postgresql+psycopg://batchledger:batchledger_dev@localhost:5432/batchledger"
+    JWT_SECRET_KEY: str = "dev-secret-change-in-production-32bytes"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRE_MINUTES: int = 480
+    COOKIE_NAME: str = "batchledger_access_token"
+    COOKIE_SECURE: bool = False
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
