@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { apiFetch } from "../../api/client";
+import { apiFetch, downloadApiFile } from "../../api/client";
 import { AppHeader } from "../../components/AppHeader";
 import { formatError, formatINR, formatQty, formatRate, statusBadgeClass } from "../../utils/format";
 
@@ -64,12 +64,21 @@ export function ReportsWorkspace() {
     void loadReport(tab);
   }, [tab, dateFrom, dateTo, selectedItemId]);
 
-  function exportHref(format: "xlsx" | "csv" | "pdf"): string {
+  function exportPath(format: "xlsx" | "csv" | "pdf"): string {
     const params = new URLSearchParams({ format });
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
     if (tab === "stock-ledger") params.set("item_id", String(selectedItemId));
-    return `/api/reports/${tab}/export?${params.toString()}`;
+    return `/reports/${tab}/export?${params.toString()}`;
+  }
+
+  async function handleDownload(path: string, fallbackFilename: string) {
+    setError(null);
+    try {
+      await downloadApiFile(path, fallbackFilename);
+    } catch (err) {
+      setError(formatError(err, "Failed to export file"));
+    }
   }
 
   return (
@@ -100,26 +109,36 @@ export function ReportsWorkspace() {
             </label>
           )}
           <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-            <a href={exportHref("xlsx")} target="_blank" rel="noreferrer">
-              <button type="button" className="btn-sm">
-                Export Excel
-              </button>
-            </a>
-            <a href={exportHref("csv")} target="_blank" rel="noreferrer">
-              <button type="button" className="secondary btn-sm">
-                Export CSV
-              </button>
-            </a>
-            <a href={exportHref("pdf")} target="_blank" rel="noreferrer">
-              <button type="button" className="secondary btn-sm">
-                Export PDF
-              </button>
-            </a>
-            <a href={`/api/reports/tally-xml${queryParams()}`} target="_blank" rel="noreferrer">
-              <button type="button" className="secondary btn-sm">
-                Tally XML
-              </button>
-            </a>
+            <button
+              type="button"
+              className="btn-sm"
+              onClick={() => void handleDownload(exportPath("xlsx"), `${tab}.xlsx`)}
+            >
+              Export Excel
+            </button>
+            <button
+              type="button"
+              className="secondary btn-sm"
+              onClick={() => void handleDownload(exportPath("csv"), `${tab}.csv`)}
+            >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              className="secondary btn-sm"
+              onClick={() => void handleDownload(exportPath("pdf"), `${tab}.pdf`)}
+            >
+              Export PDF
+            </button>
+            <button
+              type="button"
+              className="secondary btn-sm"
+              onClick={() =>
+                void handleDownload(`/reports/tally-xml${queryParams()}`, "tally_sales_vouchers.xml")
+              }
+            >
+              Tally XML
+            </button>
           </div>
         </div>
       </div>

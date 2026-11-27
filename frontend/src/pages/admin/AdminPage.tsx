@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { apiFetch } from "../../api/client";
+import { apiFetch, downloadApiFile } from "../../api/client";
 import { AppHeader } from "../../components/AppHeader";
 import { formatError, formatINR, formatQty, statusBadgeClass } from "../../utils/format";
 import { MastersContent } from "./MastersPage";
@@ -477,29 +477,39 @@ export function AdminPage() {
                         </td>
                         <td>
                           <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                            <a
-                              href={`/api/billing/invoices/${inv.id}/pdf`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              className="secondary btn-sm"
+                              onClick={() => {
+                                setError(null);
+                                void downloadApiFile(
+                                  `/billing/invoices/${inv.id}/pdf`,
+                                  `${inv.invoice_no.replace(/\//g, "-")}.pdf`
+                                ).catch((err) => setError(formatError(err, "Failed to download PDF")));
+                              }}
                             >
-                              <button type="button" className="secondary btn-sm">
-                                PDF
-                              </button>
-                            </a>
+                              PDF
+                            </button>
                             <a href={inv.whatsapp_url} target="_blank" rel="noreferrer">
                               <button type="button" className="secondary btn-sm">
                                 WhatsApp
                               </button>
                             </a>
-                            <a
-                              href={`/api/billing/invoices/${inv.id}/einvoice-json`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              className="secondary btn-sm"
+                              onClick={() => {
+                                setError(null);
+                                void downloadApiFile(
+                                  `/billing/invoices/${inv.id}/einvoice-json`,
+                                  `einvoice-${inv.invoice_no.replace(/\//g, "-")}.json`
+                                ).catch((err) =>
+                                  setError(formatError(err, "Failed to download E-Invoice JSON"))
+                                );
+                              }}
                             >
-                              <button type="button" className="secondary btn-sm">
-                                E-Invoice
-                              </button>
-                            </a>
+                              E-Invoice
+                            </button>
                             {inv.status === "POSTED" && (
                               <button
                                 type="button"
