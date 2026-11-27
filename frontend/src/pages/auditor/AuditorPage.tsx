@@ -136,7 +136,17 @@ export function ReportsWorkspace() {
             ["collections", "7. Collections & Ageing"],
           ] as [ReportTab, string][]
         ).map(([key, label]) => (
-          <button key={key} className={tab === key ? "" : "secondary"} onClick={() => setTab(key)}>
+          <button
+            key={key}
+            className={tab === key ? "" : "secondary"}
+            onClick={() => {
+              if (key !== tab) {
+                setData(null);
+                setLoading(true);
+                setTab(key);
+              }
+            }}
+          >
             {label}
           </button>
         ))}
@@ -191,7 +201,7 @@ export function ReportsWorkspace() {
         </div>
       )}
 
-      {!loading && data && tab === "gst" && (
+      {!loading && data && tab === "gst" && data.gstr3b && data.gstr1 && (
         <div className="stack">
           <div className="card">
             <h2>GSTR-3B Section 3.1(a) Summary</h2>
@@ -435,7 +445,7 @@ export function ReportsWorkspace() {
         </div>
       )}
 
-      {!loading && data && tab === "collections" && (
+      {!loading && data && tab === "collections" && Array.isArray(data.ageing) && (
         <div className="card">
           <h2>Customer Ageing &amp; Collections</h2>
           {(data.ageing || []).length === 0 ? (
