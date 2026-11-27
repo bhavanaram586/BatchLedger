@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
-import { useAuth } from "../../auth/AuthContext";
 
 interface Uom {
   id: number;
@@ -61,8 +60,7 @@ interface Party {
 
 type Tab = "items" | "recipes_skus" | "parties" | "uom_calc";
 
-export function MastersPage() {
-  const { user, logout } = useAuth();
+export function MastersContent() {
   const [tab, setTab] = useState<Tab>("recipes_skus");
   const [uoms, setUoms] = useState<Uom[]>([]);
   const [items, setItems] = useState<Item[]>([]);
@@ -151,18 +149,7 @@ export function MastersPage() {
   }
 
   return (
-    <>
-      <header className="topbar">
-        <h1>BatchLedger — Admin Desk</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <span className="badge">{user?.role.name}</span>
-          <span>{user?.full_name}</span>
-          <button className="secondary" onClick={() => void logout()}>
-            Logout
-          </button>
-        </div>
-      </header>
-      <main className="container">
+    <div>
         <div className="tabs">
           <button
             className={tab === "recipes_skus" ? "" : "secondary"}
@@ -404,7 +391,10 @@ export function MastersPage() {
             {convResult && <p style={{ fontWeight: 700 }}>{convResult}</p>}
           </form>
         )}
-      </main>
-    </>
+    </div>
   );
+}
+
+export function MastersPage() {
+  return <MastersContent />;
 }

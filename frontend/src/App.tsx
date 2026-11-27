@@ -3,8 +3,9 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RoleName, useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./pages/LoginPage";
 import { RoleLandingPage } from "./pages/RoleLandingPage";
-import { MastersPage } from "./pages/admin/MastersPage";
+import { AdminPage } from "./pages/admin/AdminPage";
 import { ProductionPage } from "./pages/production/ProductionPage";
+import { SalesmanPage } from "./pages/salesman/SalesmanPage";
 
 function RequireRole({
   allowed,
@@ -45,10 +46,7 @@ export default function App() {
         path="/salesman"
         element={
           <RequireRole allowed={["salesman"]}>
-            <RoleLandingPage
-              title="Salesman Mobile Workspace"
-              summary="Quick order capture, offline outbox queue, and own customer sales."
-            />
+            <SalesmanPage />
           </RequireRole>
         }
       />
@@ -56,7 +54,7 @@ export default function App() {
         path="/admin"
         element={
           <RequireRole allowed={["admin"]}>
-            <MastersPage />
+            <AdminPage />
           </RequireRole>
         }
       />

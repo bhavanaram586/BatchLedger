@@ -12,6 +12,7 @@ from app.models.masters import (
     UomConversion,
 )
 from app.models.production import Batch, ProductionIssue, ProductionOutput, ProductionRun
+from app.models.sales import SalesOrder, SalesOrderLine
 from app.models.stock import Purchase, PurchaseLine, StockBalance, StockMovement
 
 __all__ = [
@@ -35,4 +36,6 @@ __all__ = [
     "ProductionIssue",
     "ProductionOutput",
     "Batch",
+    "SalesOrder",
+    "SalesOrderLine",
 ]
