@@ -17,6 +17,9 @@ frontend/.vite/
 *.db
 *.sqlite3
 
+# Private local notes (not for GitHub)
+private/
+
 # IDE
 .vscode/
 .idea/
