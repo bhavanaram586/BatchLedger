@@ -27,6 +27,8 @@ from app.models.masters import (
     Uom,
     UomConversion,
 )
+from app.models.stock import StockMovement
+from app.services.stock import record_movement
 
 ROLES_SEED: list[tuple[str, str]] = [
     ("salesman", "Field salesman: own customers and orders"),
@@ -257,9 +259,44 @@ def seed_masters(db: Session, user_map: dict[str, User]) -> None:
         db.add(plist)
 
 
+def seed_opening_stock(db: Session, user_map: dict[str, User]) -> None:
+    existing_opening = db.scalar(
+        select(StockMovement.id).where(StockMovement.movement_type == "OPENING")
+    )
+    if existing_opening is not None:
+        return
+
+    opening_rows = [
+        ("RAW-FLOUR", Decimal("100.0000"), Decimal("42.000000")),
+        ("RAW-OIL", Decimal("30.0000"), Decimal("140.000000")),
+        ("RAW-SPICE", Decimal("5.0000"), Decimal("200.000000")),
+        ("PKG-POUCH-200G", Decimal("500.0000"), Decimal("2.500000")),
+        ("PKG-CARTON-20", Decimal("30.0000"), Decimal("15.000000")),
+        # Documented assumption: opening FG Murukku 200 g valued at ₹30.00/pkt
+        ("FG-MURUKKU-200G", Decimal("50.0000"), Decimal("30.000000")),
+    ]
+    admin_id = user_map["admin"].id
+    for sku_code, qty, unit_cost in opening_rows:
+        item = db.scalar(select(Item).where(Item.sku_code == sku_code))
+        if item:
+            record_movement(
+                db,
+                item_id=item.id,
+                qty_delta=qty,
+                movement_type="OPENING",
+                source_doc_type="OPENING",
+                source_doc_id=item.id,
+                user_id=admin_id,
+                unit_cost=unit_cost,
+                batch_no="OPENING-BATCH-01" if item.item_type == "FINISHED" else None,
+                notes="Seeded opening balance",
+            )
+
+
 def seed_all(db: Session) -> None:
     user_map = seed_roles_and_users(db)
     seed_masters(db, user_map)
+    seed_opening_stock(db, user_map)
     db.commit()
 
 

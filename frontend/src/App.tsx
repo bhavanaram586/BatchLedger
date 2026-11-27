@@ -4,6 +4,7 @@ import { RoleName, useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./pages/LoginPage";
 import { RoleLandingPage } from "./pages/RoleLandingPage";
 import { MastersPage } from "./pages/admin/MastersPage";
+import { ProductionPage } from "./pages/production/ProductionPage";
 
 function RequireRole({
   allowed,
@@ -63,10 +64,7 @@ export default function App() {
         path="/production"
         element={
           <RequireRole allowed={["production"]}>
-            <RoleLandingPage
-              title="Production Floor"
-              summary="Purchases/GRN, raw & packaging stock, and production runs with live variance."
-            />
+            <ProductionPage />
           </RequireRole>
         }
       />

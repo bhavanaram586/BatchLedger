@@ -11,6 +11,7 @@ from app.models.masters import (
     Uom,
     UomConversion,
 )
+from app.models.stock import Purchase, PurchaseLine, StockBalance, StockMovement
 
 __all__ = [
     "Role",
@@ -25,4 +26,8 @@ __all__ = [
     "PriceList",
     "PriceListItem",
     "CustomerPrice",
+    "StockMovement",
+    "StockBalance",
+    "Purchase",
+    "PurchaseLine",
 ]
