@@ -15,7 +15,7 @@
 | **Sec 4 / 5.4** | `payments`, `payment_allocations`, customer outstanding & ageing (0-30, 31-60, 61-90, 90+) | `backend/app/models/payments.py`, `services/payments.py`, `api/routes/payments.py`, `frontend/src/pages/admin/AdminPage.tsx` | `tests/test_payments.py` | `DONE` (Phase 7) |
 | **Sec 5.5** | `overheads`, weighted-avg costing + FIFO comparison | `backend/app/models/costing.py`, `services/costing.py`, `api/routes/costing.py`, `frontend/src/pages/production/ProductionPage.tsx` | `tests/test_costing.py` | `DONE` (Phase 8) |
 | **Sec 7 / 8** | All 7 reports + Excel/CSV/PDF exports + GSTR-1/3B + read-only Auditor screen | `backend/app/services/reports.py`, `services/exports.py`, `api/routes/reports.py`, `frontend/src/pages/auditor/AuditorPage.tsx` | `tests/test_reports.py` | `DONE` (Phase 9) |
-| **Sec 8** | Owner dashboard + low-stock/variance/shortage alerts | Planned: Owner UI & dashboard API | Planned: `tests/test_dashboard.py` | `PENDING` (Phase 10) |
+| **Sec 8** | Owner dashboard + low-stock/variance/shortage alerts | `backend/app/services/dashboard.py`, `api/routes/dashboard.py`, `frontend/src/pages/owner/OwnerPage.tsx` | `tests/test_dashboard.py` | `DONE` (Phase 10) |
 | **Sec 2 / 8** | PWA offline IndexedDB outbox + `client_uuid` idempotency | Planned: `frontend/src/offline/`, Vitest + pytest | Planned: `test_idempotency.py` + Vitest | `PENDING` (Phase 11) |
 | **Sec 6** | Full benchmark seed + end-to-end assertions | Planned: `backend/app/seed.py`, `tests/test_benchmark.py` | Planned: `tests/test_benchmark.py` | `PENDING` (Phase 12) |
 | **Sec 8 / 9** | Stretch: planning from pending orders, Tally XML, Tamil UI toggle, e-invoice JSON mock | Gated behind green Phase 12 benchmark | Planned: Stretch tests | `PENDING` (Phase 13) |

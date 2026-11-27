@@ -5,6 +5,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { RoleLandingPage } from "./pages/RoleLandingPage";
 import { AdminPage } from "./pages/admin/AdminPage";
 import { AuditorPage } from "./pages/auditor/AuditorPage";
+import { OwnerPage } from "./pages/owner/OwnerPage";
 import { ProductionPage } from "./pages/production/ProductionPage";
 import { SalesmanPage } from "./pages/salesman/SalesmanPage";
 
@@ -79,10 +80,7 @@ export default function App() {
         path="/owner"
         element={
           <RequireRole allowed={["owner"]}>
-            <RoleLandingPage
-              title="Owner Dashboard"
-              summary="Daily orders, low-stock & variance alerts, packet costing, and receivables."
-            />
+            <OwnerPage />
           </RequireRole>
         }
       />
