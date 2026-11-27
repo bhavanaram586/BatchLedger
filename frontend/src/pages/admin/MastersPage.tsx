@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
+import { formatError, formatINR, formatQty } from "../../utils/format";
 
 interface Uom {
   id: number;
@@ -69,7 +70,6 @@ export function MastersContent() {
   const [parties, setParties] = useState<Party[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Add Item quick form
   const [skuCode, setSkuCode] = useState("");
   const [itemName, setItemName] = useState("");
   const [itemType, setItemType] = useState("RAW");
@@ -77,7 +77,6 @@ export function MastersContent() {
   const [hsnCode, setHsnCode] = useState("");
   const [gstRate, setGstRate] = useState("5.00");
 
-  // UoM conversion preview
   const [convQty, setConvQty] = useState("1");
   const [convFrom, setConvFrom] = useState("kg");
   const [convTo, setConvTo] = useState("g");
@@ -101,7 +100,7 @@ export function MastersContent() {
       setSkus(s);
       setParties(p);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load masters");
+      setError(formatError(err, "Failed to load masters"));
     }
   }
 
@@ -129,7 +128,7 @@ export function MastersContent() {
       setHsnCode("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create item");
+      setError(formatError(err, "Failed to create item"));
     }
   }
 
@@ -142,51 +141,42 @@ export function MastersContent() {
         method: "POST",
         body: JSON.stringify({ qty: convQty, from_code: convFrom, to_code: convTo }),
       });
-      setConvResult(`${convQty} ${convFrom} = ${res.converted_qty} ${convTo}`);
+      setConvResult(`${formatQty(convQty, convFrom)} = ${formatQty(res.converted_qty, convTo)}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Conversion error");
+      setError(formatError(err, "Conversion error"));
     }
   }
 
   return (
-    <div>
-        <div className="tabs">
-          <button
-            className={tab === "recipes_skus" ? "" : "secondary"}
-            onClick={() => setTab("recipes_skus")}
-          >
-            Recipes &amp; Pack SKUs
-          </button>
-          <button
-            className={tab === "items" ? "" : "secondary"}
-            onClick={() => setTab("items")}
-          >
-            Items ({items.length})
-          </button>
-          <button
-            className={tab === "parties" ? "" : "secondary"}
-            onClick={() => setTab("parties")}
-          >
-            Parties ({parties.length})
-          </button>
-          <button
-            className={tab === "uom_calc" ? "" : "secondary"}
-            onClick={() => setTab("uom_calc")}
-          >
-            UoM Converter
-          </button>
-        </div>
+    <div className="stack">
+      <div className="tabs" style={{ marginBottom: 0 }}>
+        <button
+          className={tab === "recipes_skus" ? "" : "secondary"}
+          onClick={() => setTab("recipes_skus")}
+        >
+          Recipes &amp; Pack SKUs
+        </button>
+        <button className={tab === "items" ? "" : "secondary"} onClick={() => setTab("items")}>
+          Items ({items.length})
+        </button>
+        <button className={tab === "parties" ? "" : "secondary"} onClick={() => setTab("parties")}>
+          Parties ({parties.length})
+        </button>
+        <button
+          className={tab === "uom_calc" ? "" : "secondary"}
+          onClick={() => setTab("uom_calc")}
+        >
+          UoM Converter
+        </button>
+      </div>
 
-        {error && (
-          <div className="card error" style={{ marginBottom: "1rem" }}>
-            {error}
-          </div>
-        )}
+      {error && <div className="alert alert-error">{error}</div>}
 
-        {tab === "recipes_skus" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
-            <div className="card">
-              <h2 style={{ marginTop: 0 }}>Dough Recipes</h2>
+      {tab === "recipes_skus" && (
+        <div className="stack">
+          <div className="card">
+            <h2>Dough Recipes</h2>
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -201,10 +191,10 @@ export function MastersContent() {
                     <tr key={r.id}>
                       <td>{r.code}</td>
                       <td>{r.name}</td>
-                      <td>{r.output_qty_kg} kg</td>
+                      <td className="num">{formatQty(r.output_qty_kg, "kg")}</td>
                       <td>
                         {r.lines
-                          .map((l) => `${l.item.name}: ${l.qty_per_batch} ${l.item.base_uom.code}`)
+                          .map((l) => `${l.item.name}: ${formatQty(l.qty_per_batch, l.item.base_uom.code)}`)
                           .join(" | ")}
                       </td>
                     </tr>
@@ -212,9 +202,11 @@ export function MastersContent() {
                 </tbody>
               </table>
             </div>
+          </div>
 
-            <div className="card">
-              <h2 style={{ marginTop: 0 }}>Pack-Size SKUs (Recipe + Packaging BOM)</h2>
+          <div className="card">
+            <h2>Pack-Size SKUs (Recipe + Packaging BOM)</h2>
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -232,27 +224,29 @@ export function MastersContent() {
                     <tr key={s.id}>
                       <td>{s.finished_item.name}</td>
                       <td>{s.recipe.name}</td>
-                      <td>{s.pack_size_g} g</td>
-                      <td>
-                        <strong>{s.expected_packets_per_batch} pkt</strong>
+                      <td className="num">{formatQty(s.pack_size_g, "g")}</td>
+                      <td className="num">
+                        <strong>{formatQty(s.expected_packets_per_batch, "pkt")}</strong>
                       </td>
                       <td>
                         1× {s.pouch_item.name}, 1/{s.packets_per_carton}× {s.carton_item.name}
                       </td>
-                      <td>₹{s.selling_price}</td>
-                      <td>{s.shelf_life_days} days</td>
+                      <td className="num">{formatINR(s.selling_price)}</td>
+                      <td className="num">{s.shelf_life_days} days</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {tab === "items" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
-            <div className="card">
-              <h2 style={{ marginTop: 0 }}>Items Master</h2>
+      {tab === "items" && (
+        <div className="stack">
+          <div className="card">
+            <h2>Items Master</h2>
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -271,64 +265,66 @@ export function MastersContent() {
                       <td>{it.sku_code}</td>
                       <td>{it.name}</td>
                       <td>
-                        <span className="badge">{it.item_type}</span>
+                        <span className="badge badge-neutral">{it.item_type}</span>
                       </td>
                       <td>{it.base_uom.code}</td>
                       <td>{it.hsn_code}</td>
-                      <td>{it.gst_rate}%</td>
-                      <td>{it.reorder_level}</td>
+                      <td className="num">{formatQty(it.gst_rate)}%</td>
+                      <td className="num">{formatQty(it.reorder_level, it.base_uom.code)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-
-            <form className="card inline-form" onSubmit={handleCreateItem}>
-              <h3 style={{ marginTop: 0 }}>Add Item</h3>
-              <div className="grid-row">
-                <label>
-                  SKU Code
-                  <input value={skuCode} onChange={(e) => setSkuCode(e.target.value)} required />
-                </label>
-                <label>
-                  Name
-                  <input value={itemName} onChange={(e) => setItemName(e.target.value)} required />
-                </label>
-                <label>
-                  Type
-                  <select value={itemType} onChange={(e) => setItemType(e.target.value)}>
-                    <option value="RAW">RAW</option>
-                    <option value="PACKING">PACKING</option>
-                    <option value="FINISHED">FINISHED</option>
-                  </select>
-                </label>
-                <label>
-                  Base UoM
-                  <select value={baseUomId} onChange={(e) => setBaseUomId(Number(e.target.value))}>
-                    {uoms.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.code} ({u.name})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  HSN
-                  <input value={hsnCode} onChange={(e) => setHsnCode(e.target.value)} />
-                </label>
-                <label>
-                  GST %
-                  <input value={gstRate} onChange={(e) => setGstRate(e.target.value)} />
-                </label>
-              </div>
-              <button type="submit">Add Item</button>
-            </form>
           </div>
-        )}
 
-        {tab === "parties" && (
-          <div className="card">
-            <h2 style={{ marginTop: 0 }}>Customers &amp; Suppliers</h2>
+          <form className="card" onSubmit={handleCreateItem}>
+            <h3>Add Item</h3>
+            <div className="grid-row">
+              <label>
+                SKU Code
+                <input value={skuCode} onChange={(e) => setSkuCode(e.target.value)} required />
+              </label>
+              <label>
+                Name
+                <input value={itemName} onChange={(e) => setItemName(e.target.value)} required />
+              </label>
+              <label>
+                Type
+                <select value={itemType} onChange={(e) => setItemType(e.target.value)}>
+                  <option value="RAW">RAW</option>
+                  <option value="PACKING">PACKING</option>
+                  <option value="FINISHED">FINISHED</option>
+                </select>
+              </label>
+              <label>
+                Base UoM
+                <select value={baseUomId} onChange={(e) => setBaseUomId(Number(e.target.value))}>
+                  {uoms.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.code} ({u.name})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                HSN
+                <input value={hsnCode} onChange={(e) => setHsnCode(e.target.value)} />
+              </label>
+              <label>
+                GST %
+                <input value={gstRate} onChange={(e) => setGstRate(e.target.value)} />
+              </label>
+            </div>
+            <button type="submit">Add Item</button>
+          </form>
+        </div>
+      )}
+
+      {tab === "parties" && (
+        <div className="card">
+          <h2>Customers &amp; Suppliers</h2>
+          <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -350,47 +346,52 @@ export function MastersContent() {
                     <td>
                       {p.state_name} ({p.state_code})
                     </td>
-                    <td>{p.credit_limit ? `₹${p.credit_limit}` : "-"}</td>
+                    <td className="num">{p.credit_limit ? formatINR(p.credit_limit) : "-"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
+        </div>
+      )}
 
-        {tab === "uom_calc" && (
-          <form className="card inline-form" onSubmit={handleConvert}>
-            <h2 style={{ marginTop: 0 }}>UoM Conversion Tester</h2>
-            <div className="grid-row">
-              <label>
-                Qty
-                <input value={convQty} onChange={(e) => setConvQty(e.target.value)} required />
-              </label>
-              <label>
-                From
-                <select value={convFrom} onChange={(e) => setConvFrom(e.target.value)}>
-                  {uoms.map((u) => (
-                    <option key={u.id} value={u.code}>
-                      {u.code}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                To
-                <select value={convTo} onChange={(e) => setConvTo(e.target.value)}>
-                  {uoms.map((u) => (
-                    <option key={u.id} value={u.code}>
-                      {u.code}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <button type="submit">Convert</button>
-            {convResult && <p style={{ fontWeight: 700 }}>{convResult}</p>}
-          </form>
-        )}
+      {tab === "uom_calc" && (
+        <form className="card" onSubmit={handleConvert}>
+          <h2>UoM Conversion Tester</h2>
+          <div className="grid-row">
+            <label>
+              Qty
+              <input value={convQty} onChange={(e) => setConvQty(e.target.value)} required />
+            </label>
+            <label>
+              From
+              <select value={convFrom} onChange={(e) => setConvFrom(e.target.value)}>
+                {uoms.map((u) => (
+                  <option key={u.id} value={u.code}>
+                    {u.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              To
+              <select value={convTo} onChange={(e) => setConvTo(e.target.value)}>
+                {uoms.map((u) => (
+                  <option key={u.id} value={u.code}>
+                    {u.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <button type="submit">Convert</button>
+          {convResult && (
+            <p className="num" style={{ fontWeight: 700, marginBottom: 0 }}>
+              {convResult}
+            </p>
+          )}
+        </form>
+      )}
     </div>
   );
 }

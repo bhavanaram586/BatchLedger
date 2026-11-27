@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
-import { useAuth } from "../../auth/AuthContext";
+import { AppHeader } from "../../components/AppHeader";
+import { formatError, formatINR, formatQty, normalizeUnit } from "../../utils/format";
 
 interface StockBalance {
   item_id: number;
@@ -139,8 +140,6 @@ interface RunCostSummary {
   books_method_note: string;
 }
 
-type ProdTab = "runs" | "plan" | "costing" | "stock" | "purchases";
-
 interface ProductionPlan {
   sku_plans: {
     sku_id: number;
@@ -160,8 +159,10 @@ interface ProductionPlan {
   }[];
 }
 
+type ProdTab = "runs" | "plan" | "costing" | "stock" | "purchases";
+
 const TA_LABELS: Record<string, string> = {
-  title: "பேட்ச்லெட்ஜர் — உற்பத்தி தளம்",
+  subtitle: "உற்பத்தி தளம்",
   runs: "உற்பத்தி ஓட்டங்கள்",
   plan: "உற்பத்தி திட்டம்",
   costing: "செலவு & மேல்நிலை",
@@ -175,7 +176,7 @@ const TA_LABELS: Record<string, string> = {
 };
 
 const EN_LABELS: Record<string, string> = {
-  title: "BatchLedger — Production Floor",
+  subtitle: "Production Floor",
   runs: "Production Runs",
   plan: "Production Plan",
   costing: "Overheads & Costing",
@@ -194,7 +195,6 @@ function calcPct(planned: number, actual: number): number {
 }
 
 export function ProductionPage() {
-  const { user, logout } = useAuth();
   const [tab, setTab] = useState<ProdTab>("runs");
   const [lang, setLang] = useState<"en" | "ta">("en");
   const t = lang === "ta" ? TA_LABELS : EN_LABELS;
@@ -209,17 +209,16 @@ export function ProductionPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [runs, setRuns] = useState<ProductionRun[]>([]);
   const [costing, setCosting] = useState<RunCostSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  // Overhead form state
   const [ohRunId, setOhRunId] = useState<string>("");
   const [ohMonthKey, setOhMonthKey] = useState<string>(new Date().toISOString().slice(0, 7));
   const [ohCategory, setOhCategory] = useState<string>("LABOUR");
   const [ohAmount, setOhAmount] = useState<string>("1200");
   const [ohNotes, setOhNotes] = useState<string>("");
 
-  // GRN form state
   const [supplierId, setSupplierId] = useState<number>(0);
   const [purchaseDate, setPurchaseDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [supplierInvNo, setSupplierInvNo] = useState("");
@@ -228,7 +227,6 @@ export function ProductionPage() {
   const [lineUomId, setLineUomId] = useState<number>(0);
   const [lineRate, setLineRate] = useState("45");
 
-  // Production Run form state
   const [runSkuId, setRunSkuId] = useState<number>(0);
   const [batchesCount, setBatchesCount] = useState("1");
   const [runDate, setRunDate] = useState<string>(new Date().toISOString().slice(0, 10));
@@ -248,6 +246,7 @@ export function ProductionPage() {
   }
 
   async function loadAll() {
+    setLoading(true);
     try {
       const [b, i, u, s, p, grns, r, c, pl] = await Promise.all([
         apiFetch<StockBalance[]>("/stock/balances"),
@@ -279,7 +278,9 @@ export function ProductionPage() {
         syncDefaultRawInputs(s[0], batchesCount);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load production data");
+      setError(formatError(err, "Failed to load production data"));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -294,6 +295,7 @@ export function ProductionPage() {
     : 0;
   const yieldVar = calcPct(expectedPkts, Number(goodPackets) || 0);
   const yieldTol = selectedSku ? Number(selectedSku.finished_item.tolerance_pct) : 3;
+  const yieldFlagged = Math.abs(yieldVar) > yieldTol;
 
   async function openLedger(itemId: number) {
     setSelectedItemId(itemId);
@@ -301,7 +303,7 @@ export function ProductionPage() {
       const rows = await apiFetch<StockMovement[]>(`/stock/movements?item_id=${itemId}`);
       setLedger(rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load item ledger");
+      setError(formatError(err, "Failed to load item ledger"));
     }
   }
 
@@ -331,7 +333,7 @@ export function ProductionPage() {
       setSupplierInvNo("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to record purchase");
+      setError(formatError(err, "Failed to record purchase"));
     }
   }
 
@@ -359,11 +361,11 @@ export function ProductionPage() {
         }),
       });
       setMessage(
-        `Saved ${created.run_no}: ${created.good_packets} good pkts into Batch ${created.output?.batch.batch_no}.`
+        `Saved ${created.run_no}: ${formatQty(created.good_packets, "pkt")} into Batch ${created.output?.batch.batch_no}.`
       );
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save production run");
+      setError(formatError(err, "Failed to save production run"));
     }
   }
 
@@ -386,29 +388,25 @@ export function ProductionPage() {
       setOhNotes("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to record overhead");
+      setError(formatError(err, "Failed to record overhead"));
     }
   }
 
   return (
     <>
-      <header className="topbar">
-        <h1>{t.title}</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+      <AppHeader
+        subtitle={t.subtitle}
+        extra={
           <button
             type="button"
-            className="secondary"
+            className="btn-header"
             onClick={() => setLang((prev) => (prev === "en" ? "ta" : "en"))}
           >
             {lang === "en" ? "தமிழ்" : "English"}
           </button>
-          <span className="badge">{user?.role.name}</span>
-          <span>{user?.full_name}</span>
-          <button className="secondary" onClick={() => void logout()}>
-            Logout
-          </button>
-        </div>
-      </header>
+        }
+      />
+
       <main className="container">
         <div className="tabs">
           <button className={tab === "runs" ? "" : "secondary"} onClick={() => setTab("runs")}>
@@ -434,21 +432,16 @@ export function ProductionPage() {
           </button>
         </div>
 
-        {error && (
-          <div className="card error" style={{ marginBottom: "1rem" }}>
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="card" style={{ marginBottom: "1rem", color: "#15803d", fontWeight: 600 }}>
-            {message}
-          </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        {message && <div className="alert alert-success">{message}</div>}
+        {loading && skus.length === 0 && (
+          <div className="card loading-state">Loading production floor data...</div>
         )}
 
-        {tab === "runs" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+        {tab === "runs" && !loading && (
+          <div className="stack">
             <form className="card" onSubmit={handleCreateRun}>
-              <h2 style={{ marginTop: 0 }}>{t.newRun}</h2>
+              <h2>{t.newRun}</h2>
               <div className="grid-row">
                 <label>
                   SKU
@@ -463,7 +456,7 @@ export function ProductionPage() {
                   >
                     {skus.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.finished_item.name} ({s.expected_packets_per_batch} pkt/batch)
+                        {s.finished_item.name} ({formatQty(s.expected_packets_per_batch, "pkt/batch")})
                       </option>
                     ))}
                   </select>
@@ -492,54 +485,64 @@ export function ProductionPage() {
 
               {selectedSku && (
                 <>
-                  <h3>Raw Materials Issued (Live Variance Check)</h3>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Ingredient</th>
-                        <th>Planned</th>
-                        <th>Actual Issued</th>
-                        <th>Live Variance</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedSku.recipe.lines.map((l) => {
-                        const planned = Number(l.qty_per_batch) * batchesNum;
-                        const actual = Number(rawActuals[l.item_id] ?? planned);
-                        const pct = calcPct(planned, actual);
-                        const flagged = Math.abs(pct) > Number(l.item.tolerance_pct);
-                        return (
-                          <tr key={l.id}>
-                            <td>
-                              {l.item.name} ({l.item.base_uom.code})
-                            </td>
-                            <td>
-                              {planned.toFixed(2)} {l.item.base_uom.code}
-                            </td>
-                            <td>
-                              <input
-                                style={{ width: "120px" }}
-                                value={rawActuals[l.item_id] ?? ""}
-                                onChange={(e) =>
-                                  setRawActuals((prev) => ({ ...prev, [l.item_id]: e.target.value }))
-                                }
-                                required
-                              />
-                            </td>
-                            <td style={{ fontWeight: 700, color: flagged ? "#b91c1c" : "#15803d" }}>
-                              {pct >= 0 ? "+" : ""}
-                              {pct.toFixed(2)}% {flagged ? "FLAGGED" : "OK"}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <h3>Raw Materials Issued (Planned vs Actual)</h3>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Ingredient</th>
+                          <th>Planned</th>
+                          <th>Actual Issued</th>
+                          <th>Variance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedSku.recipe.lines.map((l) => {
+                          const planned = Number(l.qty_per_batch) * batchesNum;
+                          const actual = Number(rawActuals[l.item_id] ?? planned);
+                          const pct = calcPct(planned, actual);
+                          const flagged = Math.abs(pct) > Number(l.item.tolerance_pct);
+                          return (
+                            <tr key={l.id}>
+                              <td>{l.item.name}</td>
+                              <td className="num">
+                                <strong>{formatQty(planned, l.item.base_uom.code)}</strong>
+                              </td>
+                              <td>
+                                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                                  <input
+                                    style={{ width: "110px" }}
+                                    value={rawActuals[l.item_id] ?? ""}
+                                    onChange={(e) =>
+                                      setRawActuals((prev) => ({
+                                        ...prev,
+                                        [l.item_id]: e.target.value,
+                                      }))
+                                    }
+                                    required
+                                  />
+                                  <span className="muted">{normalizeUnit(l.item.base_uom.code)}</span>
+                                </div>
+                              </td>
+                              <td>
+                                <span
+                                  className={`num ${flagged ? "badge badge-danger" : "badge badge-ok"}`}
+                                >
+                                  {pct >= 0 ? "+" : ""}
+                                  {pct.toFixed(2)}% · {flagged ? "FLAGGED" : "OK"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
 
                   <h3 style={{ marginTop: "1rem" }}>Output &amp; Packaging</h3>
                   <div className="grid-row">
                     <label>
-                      {t.goodPkts} (Planned: {expectedPkts.toFixed(0)})
+                      {t.goodPkts} (Planned: {formatQty(expectedPkts, "pkt")})
                       <input
                         value={goodPackets}
                         onChange={(e) => setGoodPackets(e.target.value)}
@@ -567,128 +570,165 @@ export function ProductionPage() {
                       <input value={scrapKg} onChange={(e) => setScrapKg(e.target.value)} />
                     </label>
                   </div>
-                  <p
+                  <div
                     style={{
-                      fontWeight: 700,
-                      color: Math.abs(yieldVar) > yieldTol ? "#b91c1c" : "#15803d",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.6rem",
+                      marginBottom: "0.85rem",
+                      flexWrap: "wrap",
                     }}
                   >
-                    Live Yield Variance: {yieldVar >= 0 ? "+" : ""}
-                    {yieldVar.toFixed(2)}% (Tolerance: ±{yieldTol}%)
-                  </p>
+                    <strong>Live Yield Variance:</strong>
+                    <span className={`num ${yieldFlagged ? "badge badge-danger" : "badge badge-ok"}`}>
+                      {yieldVar >= 0 ? "+" : ""}
+                      {yieldVar.toFixed(2)}% · {yieldFlagged ? "FLAGGED" : "OK"} (±{yieldTol}%)
+                    </span>
+                  </div>
                 </>
               )}
               <button type="submit">{t.postRun}</button>
             </form>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Completed Production Runs &amp; FG Batches</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run #</th>
-                    <th>SKU</th>
-                    <th>Good / Planned</th>
-                    <th>Yield Var</th>
-                    <th>Damaged Pouches</th>
-                    <th>Batch &amp; Expiry</th>
-                    <th>Mat+Pkg Cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.run_no}</td>
-                      <td>{r.sku.finished_item.name}</td>
-                      <td>
-                        {r.good_packets} / {r.expected_packets}
-                      </td>
-                      <td style={{ fontWeight: 700, color: r.yield_flagged ? "#b91c1c" : "#15803d" }}>
-                        {r.yield_variance_pct}% {r.yield_flagged ? "FLAG" : ""}
-                      </td>
-                      <td>{r.output?.damaged_pouches ?? "0"}</td>
-                      <td>
-                        {r.output?.batch.batch_no} (Exp: {r.output?.batch.expiry_date})
-                      </td>
-                      <td>₹{r.total_cost}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Completed Production Runs &amp; FG Batches</h2>
+              {runs.length === 0 ? (
+                <div className="empty-state">No production runs recorded yet.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Run #</th>
+                        <th>SKU</th>
+                        <th>Good / Planned</th>
+                        <th>Yield Var</th>
+                        <th>Damaged Pouches</th>
+                        <th>Batch &amp; Expiry</th>
+                        <th>Total Run Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {runs.map((r) => (
+                        <tr key={r.id}>
+                          <td>{r.run_no}</td>
+                          <td>{r.sku.finished_item.name}</td>
+                          <td className="num">
+                            {formatQty(r.good_packets)} / {formatQty(r.expected_packets, "pkt")}
+                          </td>
+                          <td>
+                            <span
+                              className={`num ${r.yield_flagged ? "badge badge-danger" : "badge badge-ok"}`}
+                            >
+                              {r.yield_variance_pct}% · {r.yield_flagged ? "FLAGGED" : "OK"}
+                            </span>
+                          </td>
+                          <td className="num">{formatQty(r.output?.damaged_pouches ?? "0", "pcs")}</td>
+                          <td>
+                            {r.output?.batch.batch_no} (Exp: {r.output?.batch.expiry_date})
+                          </td>
+                          <td className="num">
+                            <strong>{formatINR(r.total_cost)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {tab === "plan" && plan && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="stack">
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Production Plan from Pending Orders</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Pending Orders</th>
-                    <th>Available FG</th>
-                    <th>Net Shortage</th>
-                    <th>Recommended Batches</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {plan.sku_plans.map((p) => (
-                    <tr key={p.sku_id}>
-                      <td>{p.sku_name}</td>
-                      <td>{p.pending_order_qty}</td>
-                      <td>{p.available_fg_qty}</td>
-                      <td style={{ fontWeight: 700, color: Number(p.net_shortage_qty) > 0 ? "#b91c1c" : "#15803d" }}>
-                        {p.net_shortage_qty}
-                      </td>
-                      <td>
-                        <strong>{p.recommended_batches}</strong>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Production Plan from Pending Orders</h2>
+              {plan.sku_plans.length === 0 ? (
+                <div className="empty-state">No pending orders require production right now.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>SKU</th>
+                        <th>Pending Orders</th>
+                        <th>Available FG</th>
+                        <th>Net Shortage</th>
+                        <th>Recommended Batches</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {plan.sku_plans.map((p) => {
+                        const short = Number(p.net_shortage_qty) > 0;
+                        return (
+                          <tr key={p.sku_id}>
+                            <td>{p.sku_name}</td>
+                            <td className="num">{formatQty(p.pending_order_qty, "pkt")}</td>
+                            <td className="num">{formatQty(p.available_fg_qty, "pkt")}</td>
+                            <td>
+                              <span className={`num ${short ? "badge badge-danger" : "badge badge-ok"}`}>
+                                {formatQty(p.net_shortage_qty, "pkt")}
+                              </span>
+                            </td>
+                            <td className="num">
+                              <strong>{p.recommended_batches}</strong>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Raw &amp; Packing Material Rollup</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Required</th>
-                    <th>On Hand</th>
-                    <th>Purchase Shortfall</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {plan.material_requirements.map((m) => (
-                    <tr key={m.item_id}>
-                      <td>{m.item_name}</td>
-                      <td>
-                        {m.required_qty} {m.uom}
-                      </td>
-                      <td>
-                        {m.on_hand_qty} {m.uom}
-                      </td>
-                      <td>
-                        {m.purchase_shortfall_qty} {m.uom}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Raw &amp; Packing Material Rollup</h2>
+              {plan.material_requirements.length === 0 ? (
+                <div className="empty-state">No additional batch materials needed.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Required</th>
+                        <th>On Hand</th>
+                        <th>Purchase Shortfall</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {plan.material_requirements.map((m) => (
+                        <tr key={m.item_id}>
+                          <td>{m.item_name}</td>
+                          <td className="num">{formatQty(m.required_qty, m.uom)}</td>
+                          <td className="num">{formatQty(m.on_hand_qty, m.uom)}</td>
+                          <td className="num">
+                            {Number(m.purchase_shortfall_qty) > 0 ? (
+                              <span className="badge badge-danger">
+                                {formatQty(m.purchase_shortfall_qty, m.uom)}
+                              </span>
+                            ) : (
+                              <span className="badge badge-ok">Covered</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {tab === "costing" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="stack">
             <form className="card" onSubmit={handleAddOverhead}>
-              <h2 style={{ marginTop: 0 }}>Record Overhead (Run Direct or Monthly kg-Allocated)</h2>
+              <h2>Record Overhead (Run Direct or Monthly kg-Allocated)</h2>
               <div className="grid-row">
                 <label>
-                  Target Run (leave blank for Monthly Pool)
+                  Target Run (blank = Monthly Pool)
                   <select value={ohRunId} onChange={(e) => setOhRunId(e.target.value)}>
                     <option value="">Monthly Pool ({ohMonthKey})</option>
                     {runs.map((r) => (
@@ -727,138 +767,153 @@ export function ProductionPage() {
             </form>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Cost per Packet (Weighted Avg Books vs FIFO)</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run #</th>
-                    <th>SKU</th>
-                    <th>Good (kg)</th>
-                    <th>Mat + Pkg</th>
-                    <th>Overhead</th>
-                    <th>WA Total / Pkt</th>
-                    <th>Margin vs Price</th>
-                    <th>FIFO Comparison</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {costing.map((c) => (
-                    <tr key={c.run_id}>
-                      <td>{c.run_no}</td>
-                      <td>{c.sku_name}</td>
-                      <td>
-                        {c.good_packets} ({c.output_kg} kg)
-                      </td>
-                      <td>
-                        ₹{c.material_cost} + ₹{c.packaging_cost}
-                      </td>
-                      <td>₹{c.total_overhead}</td>
-                      <td>
-                        <strong>
-                          ₹{c.wa_run_total} (₹{c.wa_cost_per_packet}/pkt)
-                        </strong>
-                      </td>
-                      <td>
-                        ₹{c.margin_per_packet} ({c.margin_pct}%)
-                      </td>
-                      <td>
-                        ₹{c.fifo_run_total} (₹{c.fifo_cost_per_packet}/pkt)
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Cost per Packet (Weighted Avg Books vs FIFO)</h2>
+              {costing.length === 0 ? (
+                <div className="empty-state">Complete a production run to see packet costing.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Run #</th>
+                        <th>SKU</th>
+                        <th>Good Output</th>
+                        <th>Mat + Pkg</th>
+                        <th>Overhead</th>
+                        <th>WA Total / Pkt</th>
+                        <th>Margin vs Price</th>
+                        <th>FIFO Comparison</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {costing.map((c) => (
+                        <tr key={c.run_id}>
+                          <td>{c.run_no}</td>
+                          <td>{c.sku_name}</td>
+                          <td className="num">
+                            {formatQty(c.good_packets, "pkt")} ({formatQty(c.output_kg, "kg")})
+                          </td>
+                          <td className="num">
+                            {formatINR(c.material_cost)} + {formatINR(c.packaging_cost)}
+                          </td>
+                          <td className="num">{formatINR(c.total_overhead)}</td>
+                          <td className="num">
+                            <strong>
+                              {formatINR(c.wa_run_total)} ({formatINR(c.wa_cost_per_packet)}/pkt)
+                            </strong>
+                          </td>
+                          <td className="num" style={{ color: "var(--ok-fg)", fontWeight: 700 }}>
+                            {formatINR(c.margin_per_packet)} ({c.margin_pct}%)
+                          </td>
+                          <td className="num">
+                            {formatINR(c.fifo_run_total)} ({formatINR(c.fifo_cost_per_packet)}/pkt)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {tab === "stock" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="stack">
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Live Stock Summary (Ledger-Backed)</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Type</th>
-                    <th>On Hand</th>
-                    <th>Reserved</th>
-                    <th>Available</th>
-                    <th>Avg Rate</th>
-                    <th>Value</th>
-                    <th>Ledger</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {balances.map((b) => (
-                    <tr key={b.item_id}>
-                      <td>
-                        {b.item_name} <small style={{ color: "#78716c" }}>({b.sku_code})</small>
-                      </td>
-                      <td>
-                        <span className="badge">{b.item_type}</span>
-                      </td>
-                      <td>
-                        {b.qty_on_hand} {b.base_uom_code}
-                      </td>
-                      <td>{b.qty_reserved}</td>
-                      <td style={{ fontWeight: 700, color: b.is_low_stock ? "#b91c1c" : "#15803d" }}>
-                        {b.qty_available} {b.base_uom_code}
-                      </td>
-                      <td>₹{b.avg_unit_cost}</td>
-                      <td>₹{b.total_value}</td>
-                      <td>
-                        <button className="secondary" onClick={() => void openLedger(b.item_id)}>
-                          View
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {selectedItemId !== null && (
-              <div className="card">
-                <h3 style={{ marginTop: 0 }}>
-                  Item Ledger —{" "}
-                  {balances.find((b) => b.item_id === selectedItemId)?.item_name || selectedItemId}
-                </h3>
+              <h2>Live Stock Summary (Ledger-Backed)</h2>
+              <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
+                      <th>Item</th>
                       <th>Type</th>
-                      <th>Qty Delta</th>
-                      <th>Unit Cost</th>
+                      <th>On Hand</th>
+                      <th>Reserved</th>
+                      <th>Available</th>
+                      <th>Avg Rate</th>
                       <th>Value</th>
-                      <th>Running Bal</th>
-                      <th>Notes</th>
+                      <th>Ledger</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {ledger.map((m) => (
-                      <tr key={m.id}>
-                        <td>{m.movement_type}</td>
-                        <td>{m.qty}</td>
-                        <td>₹{m.unit_cost}</td>
-                        <td>₹{m.value}</td>
+                    {balances.map((b) => (
+                      <tr key={b.item_id}>
                         <td>
-                          <strong>{m.running_balance}</strong>
+                          {b.item_name} <span className="muted">({b.sku_code})</span>
                         </td>
-                        <td>{m.notes}</td>
+                        <td>
+                          <span className="badge badge-neutral">{b.item_type}</span>
+                        </td>
+                        <td className="num">{formatQty(b.qty_on_hand, b.base_uom_code)}</td>
+                        <td className="num">{formatQty(b.qty_reserved, b.base_uom_code)}</td>
+                        <td>
+                          <span
+                            className={`num ${b.is_low_stock ? "badge badge-danger" : "badge badge-ok"}`}
+                          >
+                            {formatQty(b.qty_available, b.base_uom_code)}
+                          </span>
+                        </td>
+                        <td className="num">{formatINR(b.avg_unit_cost)}</td>
+                        <td className="num">{formatINR(b.total_value)}</td>
+                        <td>
+                          <button
+                            className="secondary btn-sm"
+                            onClick={() => void openLedger(b.item_id)}
+                          >
+                            View
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            {selectedItemId !== null && (
+              <div className="card">
+                <h3>
+                  Item Ledger —{" "}
+                  {balances.find((b) => b.item_id === selectedItemId)?.item_name || selectedItemId}
+                </h3>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Type</th>
+                        <th>Qty Delta</th>
+                        <th>Unit Cost</th>
+                        <th>Value</th>
+                        <th>Running Bal</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ledger.map((m) => (
+                        <tr key={m.id}>
+                          <td>{m.movement_type}</td>
+                          <td className="num">{formatQty(m.qty)}</td>
+                          <td className="num">{formatINR(m.unit_cost)}</td>
+                          <td className="num">{formatINR(m.value)}</td>
+                          <td className="num">
+                            <strong>{formatQty(m.running_balance)}</strong>
+                          </td>
+                          <td>{m.notes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
         )}
 
         {tab === "purchases" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="stack">
             <form className="card" onSubmit={handleCreatePurchase}>
-              <h2 style={{ marginTop: 0 }}>Record Purchase / GRN</h2>
+              <h2>Record Purchase / GRN</h2>
               <div className="grid-row">
                 <label>
                   Supplier
@@ -904,7 +959,7 @@ export function ProductionPage() {
                       .filter((i) => i.item_type !== "FINISHED")
                       .map((i) => (
                         <option key={i.id} value={i.id}>
-                          {i.name} ({i.base_uom.code})
+                          {i.name} ({normalizeUnit(i.base_uom.code)})
                         </option>
                       ))}
                   </select>
@@ -932,34 +987,40 @@ export function ProductionPage() {
             </form>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Recent Purchases</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>GRN #</th>
-                    <th>Date</th>
-                    <th>Supplier</th>
-                    <th>Items</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {purchases.map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.grn_no}</td>
-                      <td>{p.purchase_date}</td>
-                      <td>{p.supplier.name}</td>
-                      <td>
-                        {p.lines
-                          .map(
-                            (l) =>
-                              `${l.item.name}: ${l.qty} ${l.uom.code} (base ${l.base_qty} ${l.item.base_uom.code}) = ₹${l.line_total}`
-                          )
-                          .join(" | ")}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Recent Purchases</h2>
+              {purchases.length === 0 ? (
+                <div className="empty-state">No purchases recorded yet.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>GRN #</th>
+                        <th>Date</th>
+                        <th>Supplier</th>
+                        <th>Items</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {purchases.map((p) => (
+                        <tr key={p.id}>
+                          <td>{p.grn_no}</td>
+                          <td>{p.purchase_date}</td>
+                          <td>{p.supplier.name}</td>
+                          <td>
+                            {p.lines
+                              .map(
+                                (l) =>
+                                  `${l.item.name}: ${formatQty(l.qty, l.uom.code)} (base ${formatQty(l.base_qty, l.item.base_uom.code)}) = ${formatINR(l.line_total)}`
+                              )
+                              .join(" | ")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}

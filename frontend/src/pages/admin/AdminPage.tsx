@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
-import { useAuth } from "../../auth/AuthContext";
+import { AppHeader } from "../../components/AppHeader";
+import { formatError, formatINR, formatQty, statusBadgeClass } from "../../utils/format";
 import { MastersContent } from "./MastersPage";
 
 interface LineCoverage {
@@ -40,6 +41,7 @@ interface SalesOrder {
 interface Invoice {
   id: number;
   invoice_no: string;
+  order_id: number;
   invoice_date: string;
   place_of_supply_name: string;
   place_of_supply_code: string;
@@ -88,7 +90,6 @@ interface CustomerAgeing {
 type AdminSection = "inbox" | "invoices" | "dispatches" | "payments" | "masters";
 
 export function AdminPage() {
-  const { user, logout } = useAuth();
   const [section, setSection] = useState<AdminSection>("inbox");
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -100,10 +101,12 @@ export function AdminPage() {
   const [payAmount, setPayAmount] = useState("4000");
   const [payMode, setPayMode] = useState("UPI");
   const [payRef, setPayRef] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   async function loadAll() {
+    setLoading(true);
     try {
       const [o, inv, dsp, pay, ag, custs] = await Promise.all([
         apiFetch<SalesOrder[]>("/sales/orders"),
@@ -121,7 +124,9 @@ export function AdminPage() {
       setCustomers(custs);
       if (custs.length > 0 && payCustomerId === 0) setPayCustomerId(custs[0].id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load admin data");
+      setError(formatError(err, "Failed to load admin data"));
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -140,7 +145,7 @@ export function AdminPage() {
       setMessage(`Order ${updated.order_no} updated to ${updated.status}.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Decision failed");
+      setError(formatError(err, "Order decision failed"));
     }
   }
 
@@ -152,10 +157,10 @@ export function AdminPage() {
         method: "POST",
         body: JSON.stringify({ order_id: orderId, invoice_date: new Date().toISOString().slice(0, 10) }),
       });
-      setMessage(`Posted GST Invoice ${inv.invoice_no} (₹${inv.grand_total}).`);
+      setMessage(`Posted GST Invoice ${inv.invoice_no} (${formatINR(inv.grand_total)}).`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invoice failed");
+      setError(formatError(err, "Invoice failed"));
     }
   }
 
@@ -174,7 +179,7 @@ export function AdminPage() {
       setMessage(`Dispatched ${dsp.dispatch_no} via FEFO.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Dispatch failed");
+      setError(formatError(err, "Dispatch failed"));
     }
   }
 
@@ -197,7 +202,7 @@ export function AdminPage() {
       setMessage("Credit note issued.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Credit note failed");
+      setError(formatError(err, "Credit note failed"));
     }
   }
 
@@ -217,26 +222,19 @@ export function AdminPage() {
           allocations: [],
         }),
       });
-      setMessage(`Recorded ${created.payment_no} (₹${created.amount}).`);
+      setMessage(`Recorded ${created.payment_no} (${formatINR(created.amount)}).`);
       setPayRef("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Payment failed");
+      setError(formatError(err, "Payment failed"));
     }
   }
 
+  const invoiceByOrderId = new Map(invoices.map((inv) => [inv.order_id, inv]));
+
   return (
     <>
-      <header className="topbar">
-        <h1>BatchLedger — Admin Desk</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <span className="badge">{user?.role.name}</span>
-          <span>{user?.full_name}</span>
-          <button className="secondary" onClick={() => void logout()}>
-            Logout
-          </button>
-        </div>
-      </header>
+      <AppHeader subtitle="Admin Desk" />
       <main className="container">
         <div className="tabs">
           <button
@@ -271,228 +269,299 @@ export function AdminPage() {
           </button>
         </div>
 
-        {error && (
-          <div className="card error" style={{ marginBottom: "1rem" }}>
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="card" style={{ marginBottom: "1rem", color: "#15803d", fontWeight: 700 }}>
-            {message}
-          </div>
+        {error && <div className="alert alert-error">{error}</div>}
+        {message && <div className="alert alert-success">{message}</div>}
+        {loading && orders.length === 0 && (
+          <div className="card loading-state">Loading orders and billing ledger...</div>
         )}
 
-        {section === "inbox" && (
+        {section === "inbox" && !loading && (
           <div className="card">
-            <h2 style={{ marginTop: 0 }}>Sales Orders Inbox (Stock Coverage, Invoice &amp; Dispatch)</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Order #</th>
-                  <th>Customer</th>
-                  <th>Items &amp; Price</th>
-                  <th>Stock Coverage</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((o) => {
-                  const hasShortage = o.lines.some(
-                    (l) => l.coverage && Number(l.coverage.shortage) > 0
-                  );
-                  const canDecide = ["SUBMITTED", "HOLD", "PARTIAL"].includes(o.status);
-                  const canInvoice = ["APPROVED", "PARTIAL"].includes(o.status);
-                  const canDispatch = ["APPROVED", "PARTIAL", "INVOICED"].includes(o.status);
-                  return (
-                    <tr key={o.id}>
-                      <td>
-                        <strong>{o.order_no}</strong>
-                        <div style={{ fontSize: "0.8rem", color: "#78716c" }}>{o.order_date}</div>
-                      </td>
-                      <td>
-                        {o.customer.name}
-                        {o.credit_warning && (
-                          <div style={{ color: "#b45309", fontSize: "0.8rem" }}>
-                            {o.credit_warning}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {o.lines.map((l) => (
-                          <div key={l.id}>
-                            {l.sku.finished_item.name}: {l.ordered_qty} pkt @ ₹{l.unit_price}
-                            {Number(l.approved_qty) > 0 && ` (Appr: ${l.approved_qty})`}
-                            {Number(l.backorder_qty) > 0 && ` (Backorder: ${l.backorder_qty})`}
-                          </div>
-                        ))}
-                      </td>
-                      <td>
-                        {o.lines.map((l) => {
-                          const c = l.coverage;
-                          if (!c) return null;
-                          const short = Number(c.shortage) > 0;
-                          return (
-                            <div
-                              key={l.id}
-                              style={{
-                                fontWeight: 700,
-                                color: short ? "#b91c1c" : "#15803d",
-                              }}
-                            >
-                              Avail: {c.available} / OnHand: {c.on_hand} (Res: {c.reserved})
-                              {short && ` — ${c.suggestion_text}`}
-                            </div>
-                          );
-                        })}
-                      </td>
-                      <td>
-                        <span className="badge">{o.status}</span>
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
-                          {canDecide && !hasShortage && (
-                            <button onClick={() => void decide(o.id, "APPROVE")}>Approve</button>
-                          )}
-                          {canDecide && hasShortage && (
-                            <button onClick={() => void decide(o.id, "PARTIAL")}>Partial</button>
-                          )}
-                          {canDecide && (
-                            <>
-                              <button className="secondary" onClick={() => void decide(o.id, "HOLD")}>
-                                Hold
-                              </button>
-                              <button className="secondary" onClick={() => void decide(o.id, "REJECT")}>
-                                Reject
-                              </button>
-                            </>
-                          )}
-                          {canInvoice && (
-                            <button onClick={() => void postInvoice(o.id)}>Post Invoice</button>
-                          )}
-                          {canDispatch && (
-                            <button onClick={() => void doDispatch(o.id)}>Dispatch FEFO</button>
-                          )}
-                        </div>
-                      </td>
+            <h2>Sales Orders Inbox (Stock Coverage, Invoice &amp; Dispatch)</h2>
+            {orders.length === 0 ? (
+              <div className="empty-state">No sales orders submitted yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Order</th>
+                      <th>Customer</th>
+                      <th>Items &amp; Value</th>
+                      <th>Stock Coverage</th>
+                      <th>Status</th>
+                      <th>Actions</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {orders.map((o) => {
+                      const hasShortage = o.lines.some(
+                        (l) => l.coverage && Number(l.coverage.shortage) > 0
+                      );
+                      const canDecide = ["SUBMITTED", "HOLD", "PARTIAL"].includes(o.status);
+                      const canInvoice = ["APPROVED", "PARTIAL"].includes(o.status);
+                      const canDispatch = ["APPROVED", "PARTIAL", "INVOICED"].includes(o.status);
+                      const isDecided = ["APPROVED", "INVOICED", "DISPATCHED"].includes(o.status);
+                      const orderTotal = o.lines.reduce(
+                        (acc, l) => acc + Number(l.ordered_qty) * Number(l.unit_price),
+                        0
+                      );
+                      const linkedInv = invoiceByOrderId.get(o.id);
+
+                      return (
+                        <tr key={o.id}>
+                          <td className="num">
+                            <strong>{o.order_no}</strong>
+                            <div className="muted">{o.order_date}</div>
+                          </td>
+                          <td>
+                            <strong>{o.customer.name}</strong>
+                            <div className="muted">{o.customer.state_name}</div>
+                            {o.credit_warning && (
+                              <div className="badge badge-warn" style={{ marginTop: "0.25rem", whiteSpace: "normal" }}>
+                                {o.credit_warning}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {o.lines.map((l) => (
+                              <div key={l.id}>
+                                {l.sku.finished_item.name}:{" "}
+                                <strong className="num">{formatQty(l.ordered_qty, "pkt")}</strong> @{" "}
+                                <span className="num">{formatINR(l.unit_price)}</span>
+                                {Number(l.approved_qty) > 0 && (
+                                  <span className="muted"> (Appr: {formatQty(l.approved_qty, "pkt")})</span>
+                                )}
+                                {Number(l.backorder_qty) > 0 && (
+                                  <span className="muted"> (Backorder: {formatQty(l.backorder_qty, "pkt")})</span>
+                                )}
+                              </div>
+                            ))}
+                            <div style={{ marginTop: "0.3rem" }} className="num">
+                              Order Est: <strong>{formatINR(orderTotal)}</strong>
+                            </div>
+                            {linkedInv && (
+                              <div style={{ marginTop: "0.25rem" }}>
+                                <span className="badge badge-ok num">
+                                  {linkedInv.invoice_no} · {formatINR(linkedInv.grand_total)}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {o.status === "REJECTED" ? (
+                              <span className="badge badge-neutral">Cancelled</span>
+                            ) : isDecided ? (
+                              <span className="badge badge-ok">
+                                {o.status === "DISPATCHED" ? "Dispatched" : "Reserved & Covered"}
+                              </span>
+                            ) : (
+                              o.lines.map((l) => {
+                                const c = l.coverage;
+                                if (!c) return null;
+                                const short = Number(c.shortage) > 0;
+                                return (
+                                  <div key={l.id} style={{ display: "grid", gap: "0.25rem" }}>
+                                    <span className={short ? "badge badge-danger" : "badge badge-ok"}>
+                                      {short
+                                        ? `SHORT ${formatQty(c.shortage, "pkt")} · ${formatQty(c.available)} avail / ${formatQty(l.ordered_qty)} ord`
+                                        : `COVERED · ${formatQty(c.available)} avail`}
+                                    </span>
+                                    {short && (
+                                      <span className="muted" style={{ color: "var(--danger-fg)", fontWeight: 600 }}>
+                                        Suggest: {c.suggested_batches} batch ({l.sku.finished_item.name})
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </td>
+                          <td>
+                            <span className={statusBadgeClass(o.status)}>{o.status}</span>
+                          </td>
+                          <td>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                              {canDecide && !hasShortage && (
+                                <button className="btn-sm" onClick={() => void decide(o.id, "APPROVE")}>
+                                  Approve
+                                </button>
+                              )}
+                              {canDecide && hasShortage && (
+                                <button className="btn-sm" onClick={() => void decide(o.id, "PARTIAL")}>
+                                  Partial
+                                </button>
+                              )}
+                              {canDecide && (
+                                <>
+                                  <button
+                                    className="secondary btn-sm"
+                                    onClick={() => void decide(o.id, "HOLD")}
+                                  >
+                                    Hold
+                                  </button>
+                                  <button
+                                    className="secondary btn-sm"
+                                    onClick={() => void decide(o.id, "REJECT")}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {canInvoice && !linkedInv && (
+                                <button className="btn-sm" onClick={() => void postInvoice(o.id)}>
+                                  Post Invoice
+                                </button>
+                              )}
+                              {canDispatch && (
+                                <button className="btn-sm" onClick={() => void doDispatch(o.id)}>
+                                  Dispatch FEFO
+                                </button>
+                              )}
+                              {!canDecide && !canInvoice && !canDispatch && (
+                                <span className="muted">Done</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
         {section === "invoices" && (
           <div className="card">
-            <h2 style={{ marginTop: 0 }}>Posted GST Invoices</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Invoice #</th>
-                  <th>Customer</th>
-                  <th>POS</th>
-                  <th>Taxable</th>
-                  <th>CGST / SGST / IGST</th>
-                  <th>Total</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((inv) => (
-                  <tr key={inv.id}>
-                    <td>
-                      <strong>{inv.invoice_no}</strong>
-                      <div style={{ fontSize: "0.8rem", color: "#78716c" }}>{inv.invoice_date}</div>
-                    </td>
-                    <td>{inv.customer.name}</td>
-                    <td>
-                      {inv.place_of_supply_name} ({inv.place_of_supply_code})
-                    </td>
-                    <td>₹{inv.taxable_value}</td>
-                    <td>
-                      ₹{inv.cgst_total} / ₹{inv.sgst_total} / ₹{inv.igst_total}
-                    </td>
-                    <td>
-                      <strong>₹{inv.grand_total}</strong>
-                    </td>
-                    <td>
-                      <span className="badge">{inv.status}</span>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                        <a
-                          href={`/api/billing/invoices/${inv.id}/pdf`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <button type="button" className="secondary">
-                            PDF
-                          </button>
-                        </a>
-                        <a href={inv.whatsapp_url} target="_blank" rel="noreferrer">
-                          <button type="button" className="secondary">
-                            WhatsApp
-                          </button>
-                        </a>
-                        <a
-                          href={`/api/billing/invoices/${inv.id}/einvoice-json`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <button type="button" className="secondary">
-                            E-Invoice
-                          </button>
-                        </a>
-                        {inv.status === "POSTED" && (
-                          <button type="button" onClick={() => void issueCreditNote(inv.id)}>
-                            Credit Note
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h2>Posted GST Invoices</h2>
+            {invoices.length === 0 ? (
+              <div className="empty-state">No invoices posted yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Invoice #</th>
+                      <th>Customer</th>
+                      <th>Place of Supply</th>
+                      <th>Taxable</th>
+                      <th>CGST / SGST / IGST</th>
+                      <th>Total</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoices.map((inv) => (
+                      <tr key={inv.id}>
+                        <td className="num">
+                          <strong>{inv.invoice_no}</strong>
+                          <div className="muted">{inv.invoice_date}</div>
+                        </td>
+                        <td>{inv.customer.name}</td>
+                        <td>
+                          {inv.place_of_supply_name} ({inv.place_of_supply_code})
+                        </td>
+                        <td className="num">{formatINR(inv.taxable_value)}</td>
+                        <td className="num">
+                          {formatINR(inv.cgst_total)} / {formatINR(inv.sgst_total)} /{" "}
+                          {formatINR(inv.igst_total)}
+                        </td>
+                        <td className="num">
+                          <strong>{formatINR(inv.grand_total)}</strong>
+                        </td>
+                        <td>
+                          <span className={statusBadgeClass(inv.status)}>{inv.status}</span>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                            <a
+                              href={`/api/billing/invoices/${inv.id}/pdf`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <button type="button" className="secondary btn-sm">
+                                PDF
+                              </button>
+                            </a>
+                            <a href={inv.whatsapp_url} target="_blank" rel="noreferrer">
+                              <button type="button" className="secondary btn-sm">
+                                WhatsApp
+                              </button>
+                            </a>
+                            <a
+                              href={`/api/billing/invoices/${inv.id}/einvoice-json`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <button type="button" className="secondary btn-sm">
+                                E-Invoice
+                              </button>
+                            </a>
+                            {inv.status === "POSTED" && (
+                              <button
+                                type="button"
+                                className="btn-sm"
+                                onClick={() => void issueCreditNote(inv.id)}
+                              >
+                                Credit Note
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
         {section === "dispatches" && (
           <div className="card">
-            <h2 style={{ marginTop: 0 }}>FEFO Dispatches</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Dispatch #</th>
-                  <th>Date</th>
-                  <th>Order ID</th>
-                  <th>Batch Allocations</th>
-                  <th>Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dispatches.map((d) => (
-                  <tr key={d.id}>
-                    <td>{d.dispatch_no}</td>
-                    <td>{d.dispatch_date}</td>
-                    <td>{d.order_id}</td>
-                    <td>
-                      {d.lines.map((l) => `Batch #${l.batch_id}: ${l.qty} pkt`).join(", ")}
-                    </td>
-                    <td>{d.vehicle_notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h2>FEFO Dispatches</h2>
+            {dispatches.length === 0 ? (
+              <div className="empty-state">No dispatches recorded yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Dispatch #</th>
+                      <th>Date</th>
+                      <th>Order ID</th>
+                      <th>Batch Allocations</th>
+                      <th>Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dispatches.map((d) => (
+                      <tr key={d.id}>
+                        <td>{d.dispatch_no}</td>
+                        <td>{d.dispatch_date}</td>
+                        <td className="num">#{d.order_id}</td>
+                        <td>
+                          {d.lines
+                            .map((l) => `Batch #${l.batch_id}: ${formatQty(l.qty, "pkt")}`)
+                            .join(", ")}
+                        </td>
+                        <td>{d.vehicle_notes || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
         {section === "payments" && (
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className="stack">
             <form className="card" onSubmit={handleRecordPayment}>
-              <h2 style={{ marginTop: 0 }}>Record Customer Payment (Auto-FIFO Allocation)</h2>
+              <h2>Record Customer Payment (Auto-FIFO Allocation)</h2>
               <div className="grid-row">
                 <label>
                   Customer
@@ -529,39 +598,45 @@ export function AdminPage() {
             </form>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Customer Outstanding &amp; Ageing</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Invoiced</th>
-                    <th>Credited</th>
-                    <th>Paid</th>
-                    <th>Outstanding</th>
-                    <th>0–30d</th>
-                    <th>31–60d</th>
-                    <th>61–90d</th>
-                    <th>90+d</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ageing.map((a) => (
-                    <tr key={a.customer_id}>
-                      <td>{a.customer_name}</td>
-                      <td>₹{a.total_invoiced}</td>
-                      <td>₹{a.total_credited}</td>
-                      <td>₹{a.total_paid}</td>
-                      <td>
-                        <strong>₹{a.total_outstanding}</strong>
-                      </td>
-                      <td>₹{a.bucket_0_30}</td>
-                      <td>₹{a.bucket_31_60}</td>
-                      <td>₹{a.bucket_61_90}</td>
-                      <td>₹{a.bucket_90_plus}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2>Customer Outstanding &amp; Ageing</h2>
+              {ageing.length === 0 ? (
+                <div className="empty-state">No invoices or receivables yet.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Customer</th>
+                        <th>Invoiced</th>
+                        <th>Credited</th>
+                        <th>Paid</th>
+                        <th>Outstanding</th>
+                        <th>0–30d</th>
+                        <th>31–60d</th>
+                        <th>61–90d</th>
+                        <th>90+d</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ageing.map((a) => (
+                        <tr key={a.customer_id}>
+                          <td>{a.customer_name}</td>
+                          <td className="num">{formatINR(a.total_invoiced)}</td>
+                          <td className="num">{formatINR(a.total_credited)}</td>
+                          <td className="num">{formatINR(a.total_paid)}</td>
+                          <td className="num">
+                            <strong>{formatINR(a.total_outstanding)}</strong>
+                          </td>
+                          <td className="num">{formatINR(a.bucket_0_30)}</td>
+                          <td className="num">{formatINR(a.bucket_31_60)}</td>
+                          <td className="num">{formatINR(a.bucket_61_90)}</td>
+                          <td className="num">{formatINR(a.bucket_90_plus)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}

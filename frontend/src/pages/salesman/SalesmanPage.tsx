@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
+import { AppHeader } from "../../components/AppHeader";
 import {
   createClientUuid,
   defaultOutbox,
   NetworkUnavailableError,
   QueuedOrderPayload,
 } from "../../offline/outbox";
+import { formatError, formatINR, formatQty, statusBadgeClass } from "../../utils/format";
 
 interface Party {
   id: number;
@@ -49,7 +51,7 @@ interface CustomerSummary {
 type SalesmanTab = "new" | "orders" | "summary";
 
 export function SalesmanPage() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [tab, setTab] = useState<SalesmanTab>("new");
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
@@ -59,6 +61,8 @@ export function SalesmanPage() {
   const [skus, setSkus] = useState<Sku[]>([]);
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [summary, setSummary] = useState<CustomerSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null);
   const [cart, setCart] = useState<Record<number, number>>({});
@@ -86,7 +90,6 @@ export function SalesmanPage() {
         }),
       });
     } catch (err) {
-      // Distinguish network offline/unreachable from server HTTP 4xx
       if (err instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) {
         throw new NetworkUnavailableError();
       }
@@ -104,6 +107,7 @@ export function SalesmanPage() {
   }
 
   async function loadAll() {
+    setLoading(true);
     await refreshQueue();
     try {
       const [c, s, o, sum] = await Promise.all([
@@ -121,7 +125,6 @@ export function SalesmanPage() {
         setSelectedCustomerId(c[0].id);
       }
     } catch (err) {
-      // Fall back to cached customers/SKUs when offline
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached) as { customers: Party[]; skus: Sku[] };
@@ -131,8 +134,10 @@ export function SalesmanPage() {
           setSelectedCustomerId(parsed.customers[0].id);
         }
       } else {
-        setError(err instanceof Error ? err.message : "Failed to load salesman data");
+        setError(formatError(err, "Failed to load salesman data"));
       }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -165,6 +170,7 @@ export function SalesmanPage() {
       qty: cart[s.id],
       lineTotal: cart[s.id] * Number(s.selling_price),
     }));
+  const totalPackets = cartLines.reduce((acc, l) => acc + l.qty, 0);
   const grandEst = cartLines.reduce((acc, l) => acc + l.lineTotal, 0);
 
   async function handleSubmitOrder(e: React.FormEvent) {
@@ -172,6 +178,7 @@ export function SalesmanPage() {
     if (!selectedCustomerId || cartLines.length === 0) return;
     setError(null);
     setMessage(null);
+    setSubmitting(true);
 
     const customerName =
       customers.find((c) => c.id === selectedCustomerId)?.name || `Customer #${selectedCustomerId}`;
@@ -185,19 +192,19 @@ export function SalesmanPage() {
       queued_at: new Date().toISOString(),
     };
 
-    if (!isOnline) {
-      const updated = await defaultOutbox.enqueue(payload);
-      setQueuedOrders(updated);
-      setCart({});
-      setNotes("");
-      setMessage(`Offline: order saved locally — queued (${updated.length}).`);
-      setTab("orders");
-      return;
-    }
-
     try {
+      if (!isOnline) {
+        const updated = await defaultOutbox.enqueue(payload);
+        setQueuedOrders(updated);
+        setCart({});
+        setNotes("");
+        setMessage(`Offline: order saved locally — queued (${updated.length}).`);
+        setTab("orders");
+        return;
+      }
+
       await postOrderToApi(payload);
-      setMessage(`Order submitted for ${customerName}.`);
+      setMessage(`Order placed for ${customerName} (${totalPackets} pkt · ${formatINR(grandEst)}).`);
       setCart({});
       setNotes("");
       await loadAll();
@@ -211,43 +218,34 @@ export function SalesmanPage() {
         setMessage(`Network dropped: order queued locally — queued (${updated.length}).`);
         setTab("orders");
       } else {
-        setError(err instanceof Error ? err.message : "Order submission failed");
+        setError(formatError(err, "Order submission failed"));
       }
+    } finally {
+      setSubmitting(false);
     }
   }
 
   const filteredCustomers = customers.filter((c) =>
     c.name.toLowerCase().includes(search.toLowerCase())
   );
+  const selectedCustomerName =
+    customers.find((c) => c.id === selectedCustomerId)?.name || "Select customer";
 
   return (
     <>
-      <header className="topbar">
-        <h1>BatchLedger — Field Sales</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          {queuedOrders.length > 0 && (
-            <span className="badge" style={{ background: "#fee2e2", color: "#991b1b" }}>
-              queued ({queuedOrders.length})
-            </span>
-          )}
-          <span className="badge">{user?.username}</span>
-          <button className="secondary" onClick={() => void logout()}>
-            Logout
-          </button>
-        </div>
-      </header>
-      <main className="container" style={{ maxWidth: "620px" }}>
+      <AppHeader
+        subtitle="Field Sales"
+        extra={
+          queuedOrders.length > 0 ? (
+            <span className="badge badge-warn">queued ({queuedOrders.length})</span>
+          ) : null
+        }
+      />
+
+      <main className="container-mobile">
         {!isOnline && (
-          <div
-            className="card"
-            style={{
-              marginBottom: "0.75rem",
-              background: "#fef3c7",
-              borderColor: "#f59e0b",
-              fontWeight: 700,
-            }}
-          >
-            Offline Mode — Orders are saved to your device and auto-sync when signal returns.
+          <div className="alert alert-warn">
+            Offline Mode — Orders save to your phone and auto-sync when online.
           </div>
         )}
 
@@ -259,196 +257,272 @@ export function SalesmanPage() {
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              gap: "0.5rem",
             }}
           >
             <span>
-              <strong>queued ({queuedOrders.length})</strong> pending sync
+              <strong>queued ({queuedOrders.length})</strong> waiting to sync
             </span>
-            <button onClick={() => void syncQueue()}>Sync Now</button>
+            <button type="button" className="tap-btn" onClick={() => void syncQueue()}>
+              Sync Now
+            </button>
           </div>
         )}
 
         <div className="tabs">
-          <button className={tab === "new" ? "" : "secondary"} onClick={() => setTab("new")}>
+          <button
+            type="button"
+            className={`tap-btn ${tab === "new" ? "" : "secondary"}`}
+            onClick={() => setTab("new")}
+          >
             Quick Order
           </button>
-          <button className={tab === "orders" ? "" : "secondary"} onClick={() => setTab("orders")}>
+          <button
+            type="button"
+            className={`tap-btn ${tab === "orders" ? "" : "secondary"}`}
+            onClick={() => setTab("orders")}
+          >
             My Orders ({orders.length + queuedOrders.length})
           </button>
-          <button className={tab === "summary" ? "" : "secondary"} onClick={() => setTab("summary")}>
+          <button
+            type="button"
+            className={`tap-btn ${tab === "summary" ? "" : "secondary"}`}
+            onClick={() => setTab("summary")}
+          >
             Customer Sales
           </button>
         </div>
 
-        {error && (
-          <div className="card error" style={{ marginBottom: "0.75rem" }}>
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="card" style={{ marginBottom: "0.75rem", color: "#15803d", fontWeight: 700 }}>
-            {message}
-          </div>
-        )}
+        {error && <div className="alert alert-error">{error}</div>}
+        {message && <div className="alert alert-success">{message}</div>}
 
-        {tab === "new" && (
-          <form onSubmit={handleSubmitOrder} style={{ display: "grid", gap: "0.9rem" }}>
+        {loading && customers.length === 0 ? (
+          <div className="card loading-state">Loading your customers and products...</div>
+        ) : null}
+
+        {tab === "new" && !loading && (
+          <form onSubmit={handleSubmitOrder} className="stack">
             <div className="card">
               <label>
                 1. Customer Search
                 <input
-                  placeholder="Search retailer / distributor..."
+                  type="search"
+                  placeholder="Search retailer or distributor..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.6rem" }}>
-                {filteredCustomers.map((c) => (
-                  <button
-                    type="button"
-                    key={c.id}
-                    className={selectedCustomerId === c.id ? "" : "secondary"}
-                    onClick={() => setSelectedCustomerId(c.id)}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>2. Tap Products (Packets)</h3>
-              <div style={{ display: "grid", gap: "0.75rem" }}>
-                {skus.map((s) => {
-                  const qty = cart[s.id] || 0;
-                  return (
-                    <div
-                      key={s.id}
-                      style={{
-                        border: "1px solid #e7e5e4",
-                        borderRadius: "8px",
-                        padding: "0.75rem",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                      }}
+              {filteredCustomers.length === 0 ? (
+                <div className="empty-state" style={{ marginTop: "0.65rem" }}>
+                  No customers match &ldquo;{search}&rdquo;.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.7rem" }}>
+                  {filteredCustomers.map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      className={`tap-btn ${selectedCustomerId === c.id ? "" : "secondary"}`}
+                      onClick={() => setSelectedCustomerId(c.id)}
                     >
-                      <div>
-                        <div style={{ fontWeight: 700 }}>{s.finished_item.name}</div>
-                        <small style={{ color: "#57534e" }}>
-                          ₹{s.selling_price}/pkt · {s.pack_size_g} g
-                        </small>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                        <button type="button" className="secondary" onClick={() => bumpQty(s.id, -10)}>
-                          −10
-                        </button>
-                        <button type="button" className="secondary" onClick={() => bumpQty(s.id, -1)}>
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          style={{ width: "68px", textAlign: "center" }}
-                          value={qty}
-                          onChange={(e) =>
-                            setCart((prev) => ({
-                              ...prev,
-                              [s.id]: Math.max(0, Number(e.target.value) || 0),
-                            }))
-                          }
-                        />
-                        <button type="button" onClick={() => bumpQty(s.id, 1)}>
-                          +
-                        </button>
-                        <button type="button" onClick={() => bumpQty(s.id, 10)}>
-                          +10
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>3. Review &amp; Submit</h3>
-              <p style={{ margin: "0.25rem 0", fontWeight: 700 }}>
-                Items: {cartLines.length} · Est. Value: ₹{grandEst.toFixed(2)}
-              </p>
-              <label style={{ marginBottom: "0.75rem" }}>
-                Notes (optional)
-                <input value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <h3>2. Tap Products (Packets)</h3>
+              {skus.length === 0 ? (
+                <div className="empty-state">No active SKUs configured yet.</div>
+              ) : (
+                <div className="stack" style={{ gap: "0.7rem" }}>
+                  {skus.map((s) => {
+                    const qty = cart[s.id] || 0;
+                    return (
+                      <div key={s.id} className="product-tile">
+                        <div className="product-tile-head">
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: "1rem" }}>
+                              {s.finished_item.name}
+                            </div>
+                            <span className="muted">
+                              {formatINR(s.selling_price)}/pkt · {formatQty(s.pack_size_g, "g")}
+                            </span>
+                          </div>
+                          {qty > 0 && (
+                            <span className="badge badge-ok num">
+                              {formatINR(qty * Number(s.selling_price))}
+                            </span>
+                          )}
+                        </div>
+                        <div className="stepper-row">
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => bumpQty(s.id, -10)}
+                          >
+                            −10
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => bumpQty(s.id, -1)}
+                          >
+                            −1
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            aria-label={`${s.finished_item.name} quantity`}
+                            value={qty}
+                            onChange={(e) =>
+                              setCart((prev) => ({
+                                ...prev,
+                                [s.id]: Math.max(0, Number(e.target.value) || 0),
+                              }))
+                            }
+                          />
+                          <button type="button" onClick={() => bumpQty(s.id, 1)}>
+                            +1
+                          </button>
+                          <button type="button" onClick={() => bumpQty(s.id, 10)}>
+                            +10
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <label>
+                Delivery Notes (optional)
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g. Morning tempo route"
+                />
               </label>
+            </div>
+
+            <div className="sticky-submit-bar">
+              <div className="sticky-summary-line">
+                <span>
+                  {selectedCustomerName} · <span className="num">{totalPackets} pkt</span>
+                </span>
+                <span className="num">{formatINR(grandEst)}</span>
+              </div>
               <button
                 type="submit"
-                style={{ width: "100%", padding: "0.85rem" }}
-                disabled={!selectedCustomerId || cartLines.length === 0}
+                className="tap-btn"
+                style={{ width: "100%" }}
+                disabled={submitting || !selectedCustomerId || cartLines.length === 0}
               >
-                {isOnline ? "Submit Order" : "Queue Order Offline"}
+                {submitting
+                  ? "Submitting..."
+                  : isOnline
+                    ? `Submit Order (${totalPackets} pkt · ${formatINR(grandEst)})`
+                    : `Queue Order Offline (${totalPackets} pkt)`}
               </button>
             </div>
           </form>
         )}
 
         {tab === "orders" && (
-          <div style={{ display: "grid", gap: "0.75rem" }}>
+          <div className="stack">
+            {queuedOrders.length === 0 && orders.length === 0 ? (
+              <div className="card empty-state">
+                No orders yet — switch to Quick Order to place your first order.
+              </div>
+            ) : null}
+
             {queuedOrders.map((q) => (
               <div key={q.client_uuid} className="card" style={{ borderColor: "#f59e0b" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong>OFFLINE DRAFT — {q.customer_name}</strong>
-                  <span className="badge">QUEUED</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                  <strong>OFFLINE DRAFT · {q.customer_name}</strong>
+                  <span className="badge badge-warn">QUEUED</span>
                 </div>
-                <small style={{ color: "#57534e" }}>{q.order_date}</small>
-                {q.last_error && <div className="error">{q.last_error}</div>}
+                <div className="muted">{q.order_date}</div>
+                {q.last_error && (
+                  <div className="alert alert-error" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
+                    {q.last_error}
+                  </div>
+                )}
               </div>
             ))}
-            {orders.map((o) => (
-              <div key={o.id} className="card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong>
-                    {o.order_no} — {o.customer.name}
-                  </strong>
-                  <span className="badge">{o.status}</span>
+
+            {orders.map((o) => {
+              const orderTotal = o.lines.reduce(
+                (acc, l) => acc + Number(l.ordered_qty) * Number(l.unit_price),
+                0
+              );
+              return (
+                <div key={o.id} className="card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                    <strong>
+                      {o.order_no} · {o.customer.name}
+                    </strong>
+                    <span className={statusBadgeClass(o.status)}>{o.status}</span>
+                  </div>
+                  <div className="muted" style={{ marginBottom: "0.45rem" }}>
+                    {o.order_date} · Est. Total:{" "}
+                    <strong className="num">{formatINR(orderTotal)}</strong>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+                    {o.lines.map((l) => (
+                      <li key={l.id}>
+                        {l.sku.finished_item.name}:{" "}
+                        <strong className="num">{formatQty(l.ordered_qty, "pkt")}</strong> @{" "}
+                        <span className="num">{formatINR(l.unit_price)}</span>
+                        {Number(l.backorder_qty) > 0 && (
+                          <span className="badge badge-warn" style={{ marginLeft: "0.4rem" }}>
+                            Backorder {formatQty(l.backorder_qty, "pkt")}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <small style={{ color: "#57534e" }}>{o.order_date}</small>
-                <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem" }}>
-                  {o.lines.map((l) => (
-                    <li key={l.id}>
-                      {l.sku.finished_item.name}: {l.ordered_qty} pkt @ ₹{l.unit_price}
-                      {Number(l.backorder_qty) > 0 && ` (Backorder: ${l.backorder_qty})`}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
         {tab === "summary" && (
           <div className="card">
-            <h2 style={{ marginTop: 0 }}>My Customer-Wise Sales</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th>Orders</th>
-                  <th>Total Qty</th>
-                  <th>Total Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.map((s) => (
-                  <tr key={s.customer_id}>
-                    <td>{s.customer_name}</td>
-                    <td>{s.order_count}</td>
-                    <td>{s.total_ordered_qty}</td>
-                    <td>₹{s.total_ordered_value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h2>My Customer-Wise Sales</h2>
+            {summary.length === 0 ? (
+              <div className="empty-state">No sales recorded for your customers yet.</div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Orders</th>
+                      <th>Total Qty</th>
+                      <th>Total Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.map((s) => (
+                      <tr key={s.customer_id}>
+                        <td>{s.customer_name}</td>
+                        <td className="num">{s.order_count}</td>
+                        <td className="num">{formatQty(s.total_ordered_qty, "pkt")}</td>
+                        <td className="num">
+                          <strong>{formatINR(s.total_ordered_value)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </main>

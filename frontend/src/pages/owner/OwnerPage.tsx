@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
-import { useAuth } from "../../auth/AuthContext";
+import { AppHeader } from "../../components/AppHeader";
+import { formatError, formatINR, formatQty } from "../../utils/format";
 import { ReportsWorkspace } from "../auditor/AuditorPage";
 
 interface DashboardData {
@@ -55,29 +56,22 @@ interface DashboardData {
 type OwnerTab = "dashboard" | "reports";
 
 export function OwnerPage() {
-  const { user, logout } = useAuth();
   const [tab, setTab] = useState<OwnerTab>("dashboard");
   const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setLoading(true);
     apiFetch<DashboardData>("/dashboard/owner")
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load dashboard"));
+      .catch((err) => setError(formatError(err, "Failed to load dashboard")))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
     <>
-      <header className="topbar">
-        <h1>BatchLedger — Owner Executive View</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <span className="badge">{user?.role.name}</span>
-          <span>{user?.full_name}</span>
-          <button className="secondary" onClick={() => void logout()}>
-            Logout
-          </button>
-        </div>
-      </header>
+      <AppHeader subtitle="Owner Executive View" />
       <main className="container">
         <div className="tabs">
           <button
@@ -94,183 +88,200 @@ export function OwnerPage() {
           </button>
         </div>
 
-        {error && <div className="card error">{error}</div>}
+        {error && <div className="alert alert-error">{error}</div>}
+        {loading && tab === "dashboard" && (
+          <div className="card loading-state">Loading executive metrics...</div>
+        )}
 
-        {tab === "dashboard" && data && (
-          <div style={{ display: "grid", gap: "1rem" }}>
-            <div className="grid-row">
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Today&apos;s Orders</small>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>{data.todays_orders_count}</div>
+        {tab === "dashboard" && !loading && data && (
+          <div className="stack">
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">Today&apos;s Orders</span>
+                <span className="kpi-value">{data.todays_orders_count}</span>
               </div>
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Total Outstanding</small>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>₹{data.total_outstanding}</div>
+              <div className="kpi-card">
+                <span className="kpi-label">Total Outstanding</span>
+                <span className="kpi-value">{formatINR(data.total_outstanding)}</span>
               </div>
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Low-Stock Alerts</small>
-                <div
-                  style={{
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: data.low_stock_alerts.length > 0 ? "#b91c1c" : "#15803d",
-                  }}
+              <div className="kpi-card">
+                <span className="kpi-label">Low-Stock Alerts</span>
+                <span
+                  className="kpi-value"
+                  style={{ color: data.low_stock_alerts.length > 0 ? "var(--danger-fg)" : "var(--ok-fg)" }}
                 >
                   {data.low_stock_alerts.length}
-                </div>
+                </span>
               </div>
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Variance Alerts</small>
-                <div
-                  style={{
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: data.variance_alerts.length > 0 ? "#b91c1c" : "#15803d",
-                  }}
+              <div className="kpi-card">
+                <span className="kpi-label">Variance Alerts</span>
+                <span
+                  className="kpi-value"
+                  style={{ color: data.variance_alerts.length > 0 ? "var(--danger-fg)" : "var(--ok-fg)" }}
                 >
                   {data.variance_alerts.length}
-                </div>
+                </span>
               </div>
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Shortage Orders</small>
-                <div
-                  style={{
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: data.shortages.length > 0 ? "#b91c1c" : "#15803d",
-                  }}
+              <div className="kpi-card">
+                <span className="kpi-label">Shortage Orders</span>
+                <span
+                  className="kpi-value"
+                  style={{ color: data.shortages.length > 0 ? "var(--danger-fg)" : "var(--ok-fg)" }}
                 >
                   {data.shortages.length}
-                </div>
+                </span>
               </div>
-              <div className="card">
-                <small style={{ color: "#57534e" }}>Ledger Reconcile</small>
-                <div
-                  style={{
-                    fontSize: "1.25rem",
-                    fontWeight: 700,
-                    color: data.reconciliation.ok ? "#15803d" : "#b91c1c",
-                  }}
+              <div className="kpi-card">
+                <span className="kpi-label">Ledger Reconcile</span>
+                <span
+                  className="kpi-value"
+                  style={{ color: data.reconciliation.ok ? "var(--ok-fg)" : "var(--danger-fg)" }}
                 >
                   {data.reconciliation.ok ? "SYNCED" : "MISMATCH"}
-                </div>
+                </span>
               </div>
             </div>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Cost per Packet &amp; Margin per SKU</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Latest Run</th>
-                    <th>WA Cost / Pkt</th>
-                    <th>FIFO Cost / Pkt</th>
-                    <th>Selling Price</th>
-                    <th>Margin</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.cost_per_packet_by_sku.map((c) => (
-                    <tr key={c.sku_name}>
-                      <td>{c.sku_name}</td>
-                      <td>{c.latest_run_no}</td>
-                      <td>
-                        <strong>₹{c.wa_cost_per_packet}</strong>
-                      </td>
-                      <td>₹{c.fifo_cost_per_packet}</td>
-                      <td>₹{c.selling_price}</td>
-                      <td style={{ color: "#15803d", fontWeight: 700 }}>
-                        ₹{c.margin_per_packet} ({c.margin_pct}%)
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <h2 style={{ marginTop: 0 }}>Order Shortages &amp; Batch Suggestions</h2>
-              {data.shortages.length === 0 ? (
-                <p style={{ color: "#57534e" }}>No pending stock shortages.</p>
+              <h2>Cost per Packet &amp; Margin per SKU</h2>
+              {data.cost_per_packet_by_sku.length === 0 ? (
+                <div className="empty-state">No production runs completed yet.</div>
               ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Order #</th>
-                      <th>Customer</th>
-                      <th>SKU</th>
-                      <th>Ordered</th>
-                      <th>Available</th>
-                      <th>Production Suggestion</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.shortages.map((s, idx) => (
-                      <tr key={idx}>
-                        <td>{s.order_no}</td>
-                        <td>{s.customer_name}</td>
-                        <td>{s.sku_name}</td>
-                        <td>{s.ordered_qty}</td>
-                        <td>{s.available_qty}</td>
-                        <td style={{ color: "#b91c1c", fontWeight: 700 }}>{s.suggestion_text}</td>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>SKU</th>
+                        <th>Latest Run</th>
+                        <th>WA Cost / Pkt</th>
+                        <th>FIFO Cost / Pkt</th>
+                        <th>Selling Price</th>
+                        <th>Margin</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.cost_per_packet_by_sku.map((c) => (
+                        <tr key={c.sku_name}>
+                          <td>{c.sku_name}</td>
+                          <td>{c.latest_run_no}</td>
+                          <td className="num">
+                            <strong>{formatINR(c.wa_cost_per_packet)}</strong>
+                          </td>
+                          <td className="num">{formatINR(c.fifo_cost_per_packet)}</td>
+                          <td className="num">{formatINR(c.selling_price)}</td>
+                          <td className="num" style={{ color: "var(--ok-fg)", fontWeight: 700 }}>
+                            {formatINR(c.margin_per_packet)} ({c.margin_pct}%)
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
 
             <div className="card">
-              <h2 style={{ marginTop: 0 }}>Low-Stock &amp; Production Variance Alerts</h2>
-              {data.low_stock_alerts.length > 0 && (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>Available</th>
-                      <th>Reorder Level</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.low_stock_alerts.map((l) => (
-                      <tr key={l.item_id}>
-                        <td>{l.item_name}</td>
-                        <td style={{ color: "#b91c1c", fontWeight: 700 }}>
-                          {l.qty_available} {l.uom}
-                        </td>
-                        <td>
-                          {l.reorder_level} {l.uom}
-                        </td>
+              <h2>Order Shortages &amp; Batch Suggestions</h2>
+              {data.shortages.length === 0 ? (
+                <div className="empty-state">No pending stock shortages.</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Order #</th>
+                        <th>Customer</th>
+                        <th>SKU</th>
+                        <th>Ordered</th>
+                        <th>Available</th>
+                        <th>Production Suggestion</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.shortages.map((s, idx) => (
+                        <tr key={idx}>
+                          <td>{s.order_no}</td>
+                          <td>{s.customer_name}</td>
+                          <td>{s.sku_name}</td>
+                          <td className="num">{formatQty(s.ordered_qty, "pkt")}</td>
+                          <td className="num">{formatQty(s.available_qty, "pkt")}</td>
+                          <td>
+                            <span className="badge badge-danger">
+                              Short {formatQty(s.shortage_qty, "pkt")} → {s.suggested_batches} batch
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
+            </div>
 
-              {data.variance_alerts.length > 0 && (
-                <table style={{ marginTop: "0.75rem" }}>
-                  <thead>
-                    <tr>
-                      <th>Run #</th>
-                      <th>Date</th>
-                      <th>Category</th>
-                      <th>Item</th>
-                      <th>Variance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.variance_alerts.map((v, idx) => (
-                      <tr key={idx}>
-                        <td>{v.run_no}</td>
-                        <td>{v.run_date}</td>
-                        <td>{v.category}</td>
-                        <td>{v.item_name}</td>
-                        <td style={{ color: "#b91c1c", fontWeight: 700 }}>{v.variance_pct}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="card">
+              <h2>Low-Stock &amp; Production Variance Alerts</h2>
+              {data.low_stock_alerts.length === 0 && data.variance_alerts.length === 0 ? (
+                <div className="empty-state">All items above reorder level and within ±3% tolerance.</div>
+              ) : (
+                <div className="stack">
+                  {data.low_stock_alerts.length > 0 && (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Low-Stock Item</th>
+                            <th>Available</th>
+                            <th>Reorder Level</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.low_stock_alerts.map((l) => (
+                            <tr key={l.item_id}>
+                              <td>{l.item_name}</td>
+                              <td>
+                                <span className="badge badge-danger num">
+                                  {formatQty(l.qty_available, l.uom)}
+                                </span>
+                              </td>
+                              <td className="num">{formatQty(l.reorder_level, l.uom)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {data.variance_alerts.length > 0 && (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Run #</th>
+                            <th>Date</th>
+                            <th>Category</th>
+                            <th>Item</th>
+                            <th>Variance</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.variance_alerts.map((v, idx) => (
+                            <tr key={idx}>
+                              <td>{v.run_no}</td>
+                              <td>{v.run_date}</td>
+                              <td>{v.category}</td>
+                              <td>{v.item_name}</td>
+                              <td>
+                                <span className="badge badge-danger num">
+                                  {v.variance_pct}% · FLAGGED
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>
