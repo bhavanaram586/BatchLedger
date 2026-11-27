@@ -151,17 +151,21 @@ def compute_line_coverage(db: Session, line: SalesOrderLine) -> LineCoverage:
     )
 
 
-def _check_credit_warning(order: SalesOrder) -> str:
+def _check_credit_warning(db: Session, order: SalesOrder) -> str:
     if order.customer.credit_limit is None:
         return ""
+    from app.services.payments import get_customer_outstanding
+
     limit = Decimal(order.customer.credit_limit)
+    existing_out = get_customer_outstanding(db, order.customer_id)
     est_total = sum(
         (Decimal(l.ordered_qty) * Decimal(l.unit_price)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         for l in order.lines
     )
-    if est_total > limit:
+    projected = (existing_out + est_total).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    if projected > limit:
         return (
-            f"Credit limit warning: order total ₹{est_total} exceeds credit limit ₹{limit}"
+            f"Credit limit warning: outstanding ₹{existing_out} + order ₹{est_total} = ₹{projected} exceeds limit ₹{limit}"
         )
     return ""
 
@@ -227,7 +231,7 @@ def decide_sales_order(
                 },
             )
 
-    order.credit_warning = _check_credit_warning(order)
+    order.credit_warning = _check_credit_warning(db, order)
 
     if action == "HOLD":
         order.status = "HOLD"

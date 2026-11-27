@@ -9,7 +9,7 @@ reverse proxy) can route API calls cleanly without path collisions.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, billing, health, masters, production, purchases, sales, stock
+from app.api.routes import auth, billing, health, masters, payments, production, purchases, sales, stock
 from app.core.config import get_settings
 
 
@@ -33,6 +33,7 @@ def create_app() -> FastAPI:
     app.include_router(production.router, prefix="/api")
     app.include_router(sales.router, prefix="/api")
     app.include_router(billing.router, prefix="/api")
+    app.include_router(payments.router, prefix="/api")
     return app
 
 

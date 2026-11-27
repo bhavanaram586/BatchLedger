@@ -20,6 +20,7 @@ from app.models.masters import (
     Uom,
     UomConversion,
 )
+from app.models.payments import Payment, PaymentAllocation
 from app.models.production import Batch, ProductionIssue, ProductionOutput, ProductionRun
 from app.models.sales import SalesOrder, SalesOrderLine
 from app.models.stock import Purchase, PurchaseLine, StockBalance, StockMovement
@@ -54,4 +55,6 @@ __all__ = [
     "Dispatch",
     "DispatchLine",
     "AuditLog",
+    "Payment",
+    "PaymentAllocation",
 ]

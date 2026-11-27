@@ -62,7 +62,30 @@ interface Dispatch {
   lines: { id: number; batch_id: number; qty: string }[];
 }
 
-type AdminSection = "inbox" | "invoices" | "dispatches" | "masters";
+interface Payment {
+  id: number;
+  payment_no: string;
+  payment_date: string;
+  amount: string;
+  mode: string;
+  reference: string;
+  customer: { id: number; name: string };
+}
+
+interface CustomerAgeing {
+  customer_id: number;
+  customer_name: string;
+  total_invoiced: string;
+  total_credited: string;
+  total_paid: string;
+  total_outstanding: string;
+  bucket_0_30: string;
+  bucket_31_60: string;
+  bucket_61_90: string;
+  bucket_90_plus: string;
+}
+
+type AdminSection = "inbox" | "invoices" | "dispatches" | "payments" | "masters";
 
 export function AdminPage() {
   const { user, logout } = useAuth();
@@ -70,19 +93,33 @@ export function AdminPage() {
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [dispatches, setDispatches] = useState<Dispatch[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [ageing, setAgeing] = useState<CustomerAgeing[]>([]);
+  const [customers, setCustomers] = useState<{ id: number; name: string }[]>([]);
+  const [payCustomerId, setPayCustomerId] = useState<number>(0);
+  const [payAmount, setPayAmount] = useState("4000");
+  const [payMode, setPayMode] = useState("UPI");
+  const [payRef, setPayRef] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   async function loadAll() {
     try {
-      const [o, inv, dsp] = await Promise.all([
+      const [o, inv, dsp, pay, ag, custs] = await Promise.all([
         apiFetch<SalesOrder[]>("/sales/orders"),
         apiFetch<Invoice[]>("/billing/invoices"),
         apiFetch<Dispatch[]>("/billing/dispatches"),
+        apiFetch<Payment[]>("/payments"),
+        apiFetch<CustomerAgeing[]>("/payments/ageing"),
+        apiFetch<{ id: number; name: string }[]>("/masters/parties?party_type=CUSTOMER"),
       ]);
       setOrders(o);
       setInvoices(inv);
       setDispatches(dsp);
+      setPayments(pay);
+      setAgeing(ag);
+      setCustomers(custs);
+      if (custs.length > 0 && payCustomerId === 0) setPayCustomerId(custs[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load admin data");
     }
@@ -164,6 +201,30 @@ export function AdminPage() {
     }
   }
 
+  async function handleRecordPayment(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await apiFetch<Payment>("/payments", {
+        method: "POST",
+        body: JSON.stringify({
+          customer_id: payCustomerId,
+          payment_date: new Date().toISOString().slice(0, 10),
+          amount: payAmount,
+          mode: payMode,
+          reference: payRef,
+          allocations: [],
+        }),
+      });
+      setMessage(`Recorded ${created.payment_no} (₹${created.amount}).`);
+      setPayRef("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Payment failed");
+    }
+  }
+
   return (
     <>
       <header className="topbar">
@@ -195,6 +256,12 @@ export function AdminPage() {
             onClick={() => setSection("dispatches")}
           >
             Dispatches ({dispatches.length})
+          </button>
+          <button
+            className={section === "payments" ? "" : "secondary"}
+            onClick={() => setSection("payments")}
+          >
+            Payments &amp; Ageing ({payments.length})
           </button>
           <button
             className={section === "masters" ? "" : "secondary"}
@@ -410,6 +477,83 @@ export function AdminPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {section === "payments" && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <form className="card" onSubmit={handleRecordPayment}>
+              <h2 style={{ marginTop: 0 }}>Record Customer Payment (Auto-FIFO Allocation)</h2>
+              <div className="grid-row">
+                <label>
+                  Customer
+                  <select
+                    value={payCustomerId}
+                    onChange={(e) => setPayCustomerId(Number(e.target.value))}
+                  >
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Amount (₹)
+                  <input value={payAmount} onChange={(e) => setPayAmount(e.target.value)} required />
+                </label>
+                <label>
+                  Mode
+                  <select value={payMode} onChange={(e) => setPayMode(e.target.value)}>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">CASH</option>
+                    <option value="NEFT">NEFT</option>
+                    <option value="CHEQUE">CHEQUE</option>
+                  </select>
+                </label>
+                <label>
+                  Reference
+                  <input value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+                </label>
+              </div>
+              <button type="submit">Record Payment</button>
+            </form>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Customer Outstanding &amp; Ageing</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Invoiced</th>
+                    <th>Credited</th>
+                    <th>Paid</th>
+                    <th>Outstanding</th>
+                    <th>0–30d</th>
+                    <th>31–60d</th>
+                    <th>61–90d</th>
+                    <th>90+d</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ageing.map((a) => (
+                    <tr key={a.customer_id}>
+                      <td>{a.customer_name}</td>
+                      <td>₹{a.total_invoiced}</td>
+                      <td>₹{a.total_credited}</td>
+                      <td>₹{a.total_paid}</td>
+                      <td>
+                        <strong>₹{a.total_outstanding}</strong>
+                      </td>
+                      <td>₹{a.bucket_0_30}</td>
+                      <td>₹{a.bucket_31_60}</td>
+                      <td>₹{a.bucket_61_90}</td>
+                      <td>₹{a.bucket_90_plus}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
