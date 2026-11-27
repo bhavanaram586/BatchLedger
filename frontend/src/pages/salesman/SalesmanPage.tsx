@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
+import {
+  createClientUuid,
+  defaultOutbox,
+  NetworkUnavailableError,
+  QueuedOrderPayload,
+} from "../../offline/outbox";
 
 interface Party {
   id: number;
@@ -45,6 +51,10 @@ type SalesmanTab = "new" | "orders" | "summary";
 export function SalesmanPage() {
   const { user, logout } = useAuth();
   const [tab, setTab] = useState<SalesmanTab>("new");
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [queuedOrders, setQueuedOrders] = useState<QueuedOrderPayload[]>([]);
   const [customers, setCustomers] = useState<Party[]>([]);
   const [skus, setSkus] = useState<Sku[]>([]);
   const [orders, setOrders] = useState<SalesOrder[]>([]);
@@ -56,7 +66,45 @@ export function SalesmanPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const cacheKey = `batchledger_salesman_cache_${user?.username || "anon"}`;
+
+  async function refreshQueue() {
+    const q = await defaultOutbox.list();
+    setQueuedOrders(q);
+  }
+
+  async function postOrderToApi(payload: QueuedOrderPayload) {
+    try {
+      await apiFetch<SalesOrder>("/sales/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          client_uuid: payload.client_uuid,
+          customer_id: payload.customer_id,
+          order_date: payload.order_date,
+          notes: payload.notes,
+          lines: payload.lines,
+        }),
+      });
+    } catch (err) {
+      // Distinguish network offline/unreachable from server HTTP 4xx
+      if (err instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        throw new NetworkUnavailableError();
+      }
+      throw err;
+    }
+  }
+
+  async function syncQueue() {
+    const res = await defaultOutbox.sync(postOrderToApi);
+    await refreshQueue();
+    if (res.synced > 0) {
+      setMessage(`Synced ${res.synced} queued order(s) to server.`);
+      await loadAll();
+    }
+  }
+
   async function loadAll() {
+    await refreshQueue();
     try {
       const [c, s, o, sum] = await Promise.all([
         apiFetch<Party[]>("/masters/parties"),
@@ -68,16 +116,39 @@ export function SalesmanPage() {
       setSkus(s);
       setOrders(o);
       setSummary(sum);
+      localStorage.setItem(cacheKey, JSON.stringify({ customers: c, skus: s }));
       if (c.length === 1 && selectedCustomerId === null) {
         setSelectedCustomerId(c[0].id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load salesman data");
+      // Fall back to cached customers/SKUs when offline
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as { customers: Party[]; skus: Sku[] };
+        setCustomers(parsed.customers || []);
+        setSkus(parsed.skus || []);
+        if ((parsed.customers || []).length === 1 && selectedCustomerId === null) {
+          setSelectedCustomerId(parsed.customers[0].id);
+        }
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to load salesman data");
+      }
     }
   }
 
   useEffect(() => {
     void loadAll();
+    const onOnline = () => {
+      setIsOnline(true);
+      void syncQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
   }, []);
 
   function bumpQty(skuId: number, delta: number) {
@@ -101,28 +172,47 @@ export function SalesmanPage() {
     if (!selectedCustomerId || cartLines.length === 0) return;
     setError(null);
     setMessage(null);
-    const clientUuid =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `ord-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+    const customerName =
+      customers.find((c) => c.id === selectedCustomerId)?.name || `Customer #${selectedCustomerId}`;
+    const payload: QueuedOrderPayload = {
+      client_uuid: createClientUuid(),
+      customer_id: selectedCustomerId,
+      customer_name: customerName,
+      order_date: new Date().toISOString().slice(0, 10),
+      notes,
+      lines: cartLines.map((l) => ({ sku_id: l.sku.id, ordered_qty: String(l.qty) })),
+      queued_at: new Date().toISOString(),
+    };
+
+    if (!isOnline) {
+      const updated = await defaultOutbox.enqueue(payload);
+      setQueuedOrders(updated);
+      setCart({});
+      setNotes("");
+      setMessage(`Offline: order saved locally — queued (${updated.length}).`);
+      setTab("orders");
+      return;
+    }
+
     try {
-      const created = await apiFetch<SalesOrder>("/sales/orders", {
-        method: "POST",
-        body: JSON.stringify({
-          client_uuid: clientUuid,
-          customer_id: selectedCustomerId,
-          order_date: new Date().toISOString().slice(0, 10),
-          notes,
-          lines: cartLines.map((l) => ({ sku_id: l.sku.id, ordered_qty: String(l.qty) })),
-        }),
-      });
-      setMessage(`Order ${created.order_no} submitted (${created.status}).`);
+      await postOrderToApi(payload);
+      setMessage(`Order submitted for ${customerName}.`);
       setCart({});
       setNotes("");
       await loadAll();
       setTab("orders");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Order submission failed");
+      if (err instanceof NetworkUnavailableError) {
+        const updated = await defaultOutbox.enqueue(payload);
+        setQueuedOrders(updated);
+        setCart({});
+        setNotes("");
+        setMessage(`Network dropped: order queued locally — queued (${updated.length}).`);
+        setTab("orders");
+      } else {
+        setError(err instanceof Error ? err.message : "Order submission failed");
+      }
     }
   }
 
@@ -135,6 +225,11 @@ export function SalesmanPage() {
       <header className="topbar">
         <h1>BatchLedger — Field Sales</h1>
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          {queuedOrders.length > 0 && (
+            <span className="badge" style={{ background: "#fee2e2", color: "#991b1b" }}>
+              queued ({queuedOrders.length})
+            </span>
+          )}
           <span className="badge">{user?.username}</span>
           <button className="secondary" onClick={() => void logout()}>
             Logout
@@ -142,12 +237,43 @@ export function SalesmanPage() {
         </div>
       </header>
       <main className="container" style={{ maxWidth: "620px" }}>
+        {!isOnline && (
+          <div
+            className="card"
+            style={{
+              marginBottom: "0.75rem",
+              background: "#fef3c7",
+              borderColor: "#f59e0b",
+              fontWeight: 700,
+            }}
+          >
+            Offline Mode — Orders are saved to your device and auto-sync when signal returns.
+          </div>
+        )}
+
+        {queuedOrders.length > 0 && isOnline && (
+          <div
+            className="card"
+            style={{
+              marginBottom: "0.75rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span>
+              <strong>queued ({queuedOrders.length})</strong> pending sync
+            </span>
+            <button onClick={() => void syncQueue()}>Sync Now</button>
+          </div>
+        )}
+
         <div className="tabs">
           <button className={tab === "new" ? "" : "secondary"} onClick={() => setTab("new")}>
             Quick Order
           </button>
           <button className={tab === "orders" ? "" : "secondary"} onClick={() => setTab("orders")}>
-            My Orders ({orders.length})
+            My Orders ({orders.length + queuedOrders.length})
           </button>
           <button className={tab === "summary" ? "" : "secondary"} onClick={() => setTab("summary")}>
             Customer Sales
@@ -260,7 +386,7 @@ export function SalesmanPage() {
                 style={{ width: "100%", padding: "0.85rem" }}
                 disabled={!selectedCustomerId || cartLines.length === 0}
               >
-                Submit Order
+                {isOnline ? "Submit Order" : "Queue Order Offline"}
               </button>
             </div>
           </form>
@@ -268,6 +394,16 @@ export function SalesmanPage() {
 
         {tab === "orders" && (
           <div style={{ display: "grid", gap: "0.75rem" }}>
+            {queuedOrders.map((q) => (
+              <div key={q.client_uuid} className="card" style={{ borderColor: "#f59e0b" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>OFFLINE DRAFT — {q.customer_name}</strong>
+                  <span className="badge">QUEUED</span>
+                </div>
+                <small style={{ color: "#57534e" }}>{q.order_date}</small>
+                {q.last_error && <div className="error">{q.last_error}</div>}
+              </div>
+            ))}
             {orders.map((o) => (
               <div key={o.id} className="card">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

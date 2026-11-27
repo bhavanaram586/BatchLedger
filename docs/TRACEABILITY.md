@@ -16,7 +16,7 @@
 | **Sec 5.5** | `overheads`, weighted-avg costing + FIFO comparison | `backend/app/models/costing.py`, `services/costing.py`, `api/routes/costing.py`, `frontend/src/pages/production/ProductionPage.tsx` | `tests/test_costing.py` | `DONE` (Phase 8) |
 | **Sec 7 / 8** | All 7 reports + Excel/CSV/PDF exports + GSTR-1/3B + read-only Auditor screen | `backend/app/services/reports.py`, `services/exports.py`, `api/routes/reports.py`, `frontend/src/pages/auditor/AuditorPage.tsx` | `tests/test_reports.py` | `DONE` (Phase 9) |
 | **Sec 8** | Owner dashboard + low-stock/variance/shortage alerts | `backend/app/services/dashboard.py`, `api/routes/dashboard.py`, `frontend/src/pages/owner/OwnerPage.tsx` | `tests/test_dashboard.py` | `DONE` (Phase 10) |
-| **Sec 2 / 8** | PWA offline IndexedDB outbox + `client_uuid` idempotency | Planned: `frontend/src/offline/`, Vitest + pytest | Planned: `test_idempotency.py` + Vitest | `PENDING` (Phase 11) |
+| **Sec 2 / 8** | PWA offline IndexedDB outbox + `client_uuid` idempotency | `frontend/src/offline/outbox.ts`, `frontend/src/pages/salesman/SalesmanPage.tsx`, `backend/app/services/sales.py` | `tests/test_idempotency.py`, `src/offline/outbox.test.ts` | `DONE` (Phase 11) |
 | **Sec 6** | Full benchmark seed + end-to-end assertions | Planned: `backend/app/seed.py`, `tests/test_benchmark.py` | Planned: `tests/test_benchmark.py` | `PENDING` (Phase 12) |
 | **Sec 8 / 9** | Stretch: planning from pending orders, Tally XML, Tamil UI toggle, e-invoice JSON mock | Gated behind green Phase 12 benchmark | Planned: Stretch tests | `PENDING` (Phase 13) |
 | **Sec 10** | Final `README.md`, `DESIGN.md` (<=2 pages + ER), <=8 min demo script | Planned: `README.md`, `docs/DESIGN.md`, `docs/DEMO_SCRIPT.md` | Review | `PENDING` (Phase 14) |
