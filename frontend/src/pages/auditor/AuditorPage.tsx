@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
 import { AppHeader } from "../../components/AppHeader";
-import { formatError, formatINR, formatQty, statusBadgeClass } from "../../utils/format";
+import { formatError, formatINR, formatQty, formatRate, statusBadgeClass } from "../../utils/format";
 
 type ReportTab =
   | "sales"
@@ -306,7 +306,7 @@ export function ReportsWorkspace() {
                       <td>{r.item_name}</td>
                       <td className="num">{formatQty(r.qty, r.uom)}</td>
                       <td className="num">{formatQty(r.base_qty, r.base_uom)}</td>
-                      <td className="num">{formatINR(r.unit_rate)}</td>
+                      <td className="num">{formatRate(r.unit_rate)}</td>
                       <td className="num">{formatINR(r.line_total)}</td>
                     </tr>
                   ))}
@@ -345,7 +345,7 @@ export function ReportsWorkspace() {
                     <td className="num">
                       <strong>{formatQty(r.closing_qty, r.uom)}</strong>
                     </td>
-                    <td className="num">{formatINR(r.avg_rate)}</td>
+                    <td className="num">{formatRate(r.avg_rate)}</td>
                     <td className="num">{formatINR(r.closing_value)}</td>
                   </tr>
                 ))}
@@ -384,7 +384,7 @@ export function ReportsWorkspace() {
                       <td>{r.batch_no || "-"}</td>
                       <td className="num">{formatQty(r.qty_in)}</td>
                       <td className="num">{formatQty(r.qty_out)}</td>
-                      <td className="num">{formatINR(r.unit_cost)}</td>
+                      <td className="num">{formatRate(r.unit_cost)}</td>
                       <td className="num">
                         <strong>{formatQty(r.running_balance)}</strong>
                       </td>

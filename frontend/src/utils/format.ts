@@ -9,11 +9,28 @@ const inrFormatter = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 
-export function formatINR(value: string | number | null | undefined): string {
+const rateFormatter = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 3,
+});
+
+function formatCurrencyWith(
+  formatter: Intl.NumberFormat,
+  value: string | number | null | undefined
+): string {
   if (value === null || value === undefined || value === "") return "₹0.00";
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num)) return `₹${value}`;
-  return `₹${inrFormatter.format(num)}`;
+  return `₹${formatter.format(num)}`;
+}
+
+export function formatINR(value: string | number | null | undefined): string {
+  return formatCurrencyWith(inrFormatter, value);
+}
+
+/** Formats unit-rate / avg-rate / unit-cost values keeping up to 3 decimals (e.g. ₹43.125, ₹45.00). */
+export function formatRate(value: string | number | null | undefined): string {
+  return formatCurrencyWith(rateFormatter, value);
 }
 
 export function normalizeUnit(unit?: string): string {

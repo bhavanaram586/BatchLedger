@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../../api/client";
 import { AppHeader } from "../../components/AppHeader";
-import { formatError, formatINR, formatQty, normalizeUnit } from "../../utils/format";
+import { formatError, formatINR, formatQty, formatRate, normalizeUnit } from "../../utils/format";
 
 interface StockBalance {
   item_id: number;
@@ -854,7 +854,7 @@ export function ProductionPage() {
                             {formatQty(b.qty_available, b.base_uom_code)}
                           </span>
                         </td>
-                        <td className="num">{formatINR(b.avg_unit_cost)}</td>
+                        <td className="num">{formatRate(b.avg_unit_cost)}</td>
                         <td className="num">{formatINR(b.total_value)}</td>
                         <td>
                           <button
@@ -894,7 +894,7 @@ export function ProductionPage() {
                         <tr key={m.id}>
                           <td>{m.movement_type}</td>
                           <td className="num">{formatQty(m.qty)}</td>
-                          <td className="num">{formatINR(m.unit_cost)}</td>
+                          <td className="num">{formatRate(m.unit_cost)}</td>
                           <td className="num">{formatINR(m.value)}</td>
                           <td className="num">
                             <strong>{formatQty(m.running_balance)}</strong>
