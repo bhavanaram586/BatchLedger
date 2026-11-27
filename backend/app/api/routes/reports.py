@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_db, require_roles
 from app.models.auth import User
 from app.services.exports import export_csv, export_excel, export_pdf
+from app.services.stretch import generate_tally_sales_xml
 from app.services.reports import (
     report_collections_and_ageing,
     report_gst_summary,
@@ -103,6 +104,21 @@ def get_collections_report(
     _: User = Depends(require_roles(*REPORT_ROLES)),
 ) -> dict:
     return report_collections_and_ageing(db, date_from=date_from, date_to=date_to)
+
+
+@router.get("/tally-xml")
+def export_tally_xml(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(*REPORT_ROLES)),
+) -> Response:
+    xml_bytes = generate_tally_sales_xml(db, date_from=date_from, date_to=date_to)
+    return Response(
+        content=xml_bytes,
+        media_type="application/xml",
+        headers={"Content-Disposition": 'attachment; filename="tally_sales_vouchers.xml"'},
+    )
 
 
 def _extract_table(

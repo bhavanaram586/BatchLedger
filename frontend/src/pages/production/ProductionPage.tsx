@@ -139,7 +139,54 @@ interface RunCostSummary {
   books_method_note: string;
 }
 
-type ProdTab = "runs" | "costing" | "stock" | "purchases";
+type ProdTab = "runs" | "plan" | "costing" | "stock" | "purchases";
+
+interface ProductionPlan {
+  sku_plans: {
+    sku_id: number;
+    sku_name: string;
+    pending_order_qty: string;
+    available_fg_qty: string;
+    net_shortage_qty: string;
+    recommended_batches: number;
+  }[];
+  material_requirements: {
+    item_id: number;
+    item_name: string;
+    uom: string;
+    required_qty: string;
+    on_hand_qty: string;
+    purchase_shortfall_qty: string;
+  }[];
+}
+
+const TA_LABELS: Record<string, string> = {
+  title: "பேட்ச்லெட்ஜர் — உற்பத்தி தளம்",
+  runs: "உற்பத்தி ஓட்டங்கள்",
+  plan: "உற்பத்தி திட்டம்",
+  costing: "செலவு & மேல்நிலை",
+  stock: "சரக்கு இருப்பு",
+  purchases: "கொள்முதல் / GRN",
+  newRun: "புதிய உற்பத்தி ஓட்டம் (திட்டம் vs உண்மை)",
+  goodPkts: "நல்ல பாக்கெட்டுகள்",
+  damaged: "சேதமான பைகள்",
+  cartons: "பெட்டிகள்",
+  postRun: "உற்பத்தி பதிவு செய்",
+};
+
+const EN_LABELS: Record<string, string> = {
+  title: "BatchLedger — Production Floor",
+  runs: "Production Runs",
+  plan: "Production Plan",
+  costing: "Overheads & Costing",
+  stock: "Stock Balances & Ledger",
+  purchases: "Purchases / GRN",
+  newRun: "New Production Run (Planned vs Actual)",
+  goodPkts: "Good Packets",
+  damaged: "Damaged Pouches",
+  cartons: "Cartons Used",
+  postRun: "Post Production Run",
+};
 
 function calcPct(planned: number, actual: number): number {
   if (planned <= 0) return 0;
@@ -149,6 +196,9 @@ function calcPct(planned: number, actual: number): number {
 export function ProductionPage() {
   const { user, logout } = useAuth();
   const [tab, setTab] = useState<ProdTab>("runs");
+  const [lang, setLang] = useState<"en" | "ta">("en");
+  const t = lang === "ta" ? TA_LABELS : EN_LABELS;
+  const [plan, setPlan] = useState<ProductionPlan | null>(null);
   const [balances, setBalances] = useState<StockBalance[]>([]);
   const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [ledger, setLedger] = useState<StockMovement[]>([]);
@@ -199,7 +249,7 @@ export function ProductionPage() {
 
   async function loadAll() {
     try {
-      const [b, i, u, s, p, grns, r, c] = await Promise.all([
+      const [b, i, u, s, p, grns, r, c, pl] = await Promise.all([
         apiFetch<StockBalance[]>("/stock/balances"),
         apiFetch<Item[]>("/masters/items"),
         apiFetch<Uom[]>("/masters/uoms"),
@@ -208,6 +258,7 @@ export function ProductionPage() {
         apiFetch<Purchase[]>("/purchases"),
         apiFetch<ProductionRun[]>("/production/runs"),
         apiFetch<RunCostSummary[]>("/costing/runs"),
+        apiFetch<ProductionPlan>("/production/plan"),
       ]);
       setBalances(b);
       setItems(i);
@@ -217,6 +268,7 @@ export function ProductionPage() {
       setPurchases(grns);
       setRuns(r);
       setCosting(c);
+      setPlan(pl);
       if (p.length > 0 && supplierId === 0) setSupplierId(p[0].id);
       if (i.length > 0 && lineItemId === 0) {
         setLineItemId(i[0].id);
@@ -341,8 +393,15 @@ export function ProductionPage() {
   return (
     <>
       <header className="topbar">
-        <h1>BatchLedger — Production Floor</h1>
+        <h1>{t.title}</h1>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setLang((prev) => (prev === "en" ? "ta" : "en"))}
+          >
+            {lang === "en" ? "தமிழ்" : "English"}
+          </button>
           <span className="badge">{user?.role.name}</span>
           <span>{user?.full_name}</span>
           <button className="secondary" onClick={() => void logout()}>
@@ -353,22 +412,25 @@ export function ProductionPage() {
       <main className="container">
         <div className="tabs">
           <button className={tab === "runs" ? "" : "secondary"} onClick={() => setTab("runs")}>
-            Production Runs ({runs.length})
+            {t.runs} ({runs.length})
+          </button>
+          <button className={tab === "plan" ? "" : "secondary"} onClick={() => setTab("plan")}>
+            {t.plan}
           </button>
           <button
             className={tab === "costing" ? "" : "secondary"}
             onClick={() => setTab("costing")}
           >
-            Overheads &amp; Costing
+            {t.costing}
           </button>
           <button className={tab === "stock" ? "" : "secondary"} onClick={() => setTab("stock")}>
-            Stock Balances &amp; Ledger
+            {t.stock}
           </button>
           <button
             className={tab === "purchases" ? "" : "secondary"}
             onClick={() => setTab("purchases")}
           >
-            Purchases / GRN ({purchases.length})
+            {t.purchases} ({purchases.length})
           </button>
         </div>
 
@@ -386,7 +448,7 @@ export function ProductionPage() {
         {tab === "runs" && (
           <div style={{ display: "grid", gap: "1rem" }}>
             <form className="card" onSubmit={handleCreateRun}>
-              <h2 style={{ marginTop: 0 }}>New Production Run (Planned vs Actual)</h2>
+              <h2 style={{ marginTop: 0 }}>{t.newRun}</h2>
               <div className="grid-row">
                 <label>
                   SKU
@@ -477,7 +539,7 @@ export function ProductionPage() {
                   <h3 style={{ marginTop: "1rem" }}>Output &amp; Packaging</h3>
                   <div className="grid-row">
                     <label>
-                      Good Packets (Planned: {expectedPkts.toFixed(0)})
+                      {t.goodPkts} (Planned: {expectedPkts.toFixed(0)})
                       <input
                         value={goodPackets}
                         onChange={(e) => setGoodPackets(e.target.value)}
@@ -485,7 +547,7 @@ export function ProductionPage() {
                       />
                     </label>
                     <label>
-                      Damaged Pouches
+                      {t.damaged}
                       <input
                         value={damagedPouches}
                         onChange={(e) => setDamagedPouches(e.target.value)}
@@ -493,7 +555,7 @@ export function ProductionPage() {
                       />
                     </label>
                     <label>
-                      Cartons Used
+                      {t.cartons}
                       <input
                         value={cartonsUsed}
                         onChange={(e) => setCartonsUsed(e.target.value)}
@@ -516,7 +578,7 @@ export function ProductionPage() {
                   </p>
                 </>
               )}
-              <button type="submit">Post Production Run</button>
+              <button type="submit">{t.postRun}</button>
             </form>
 
             <div className="card">
@@ -549,6 +611,69 @@ export function ProductionPage() {
                         {r.output?.batch.batch_no} (Exp: {r.output?.batch.expiry_date})
                       </td>
                       <td>₹{r.total_cost}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === "plan" && plan && (
+          <div style={{ display: "grid", gap: "1rem" }}>
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Production Plan from Pending Orders</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Pending Orders</th>
+                    <th>Available FG</th>
+                    <th>Net Shortage</th>
+                    <th>Recommended Batches</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.sku_plans.map((p) => (
+                    <tr key={p.sku_id}>
+                      <td>{p.sku_name}</td>
+                      <td>{p.pending_order_qty}</td>
+                      <td>{p.available_fg_qty}</td>
+                      <td style={{ fontWeight: 700, color: Number(p.net_shortage_qty) > 0 ? "#b91c1c" : "#15803d" }}>
+                        {p.net_shortage_qty}
+                      </td>
+                      <td>
+                        <strong>{p.recommended_batches}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>Raw &amp; Packing Material Rollup</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Required</th>
+                    <th>On Hand</th>
+                    <th>Purchase Shortfall</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.material_requirements.map((m) => (
+                    <tr key={m.item_id}>
+                      <td>{m.item_name}</td>
+                      <td>
+                        {m.required_qty} {m.uom}
+                      </td>
+                      <td>
+                        {m.on_hand_qty} {m.uom}
+                      </td>
+                      <td>
+                        {m.purchase_shortfall_qty} {m.uom}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

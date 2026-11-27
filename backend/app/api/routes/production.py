@@ -18,6 +18,7 @@ from app.models.production import Batch, ProductionIssue, ProductionOutput, Prod
 from app.schemas.production import BatchOut, ProductionRunCreate, ProductionRunOut
 from app.services.production import RawIssueInput, create_production_run
 from app.services.stock import InsufficientStockError
+from app.services.stretch import build_production_plan
 
 router = APIRouter(prefix="/production", tags=["production"])
 
@@ -86,3 +87,11 @@ def list_batches(
     if sku_id is not None:
         stmt = stmt.where(Batch.sku_id == sku_id)
     return list(db.scalars(stmt).all())
+
+
+@router.get("/plan")
+def get_production_plan(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("production", "admin", "owner", "auditor")),
+) -> dict:
+    return build_production_plan(db)

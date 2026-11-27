@@ -108,6 +108,15 @@ export function ReportsWorkspace() {
                 Export PDF
               </button>
             </a>
+            <a
+              href={`/api/reports/tally-xml${queryParams()}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <button type="button" className="secondary">
+                Tally XML
+              </button>
+            </a>
           </div>
         </div>
       </div>

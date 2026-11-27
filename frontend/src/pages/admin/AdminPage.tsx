@@ -436,6 +436,15 @@ export function AdminPage() {
                             WhatsApp
                           </button>
                         </a>
+                        <a
+                          href={`/api/billing/invoices/${inv.id}/einvoice-json`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <button type="button" className="secondary">
+                            E-Invoice
+                          </button>
+                        </a>
                         {inv.status === "POSTED" && (
                           <button type="button" onClick={() => void issueCreditNote(inv.id)}>
                             Credit Note

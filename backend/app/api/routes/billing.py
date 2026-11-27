@@ -28,6 +28,7 @@ from app.services.dispatch import dispatch_order
 from app.services.gst import issue_credit_note, post_invoice_for_order
 from app.services.pdf import build_invoice_html, build_whatsapp_share_url, render_invoice_pdf
 from app.services.stock import InsufficientStockError
+from app.services.stretch import generate_einvoice_json_mock
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -121,6 +122,18 @@ def view_invoice_html(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return Response(content=build_invoice_html(inv), media_type="text/html")
+
+
+@router.get("/invoices/{invoice_id}/einvoice-json")
+def get_einvoice_json(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "auditor", "owner")),
+) -> dict:
+    inv = db.scalar(_invoice_query().where(Invoice.id == invoice_id))
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return generate_einvoice_json_mock(inv)
 
 
 @router.post("/credit-notes", response_model=CreditNoteOut, status_code=status.HTTP_201_CREATED)
